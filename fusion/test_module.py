@@ -31,6 +31,25 @@ def test_missing_evidence_never_genuine():
     assert "ocr" in out["reason"]
 
 
+def test_one_failed_check_is_never_outvoted():
+    good = {
+        "signature": {"similarity": 0.95, "decision": "genuine"},
+        "tamper": {"score": 5, "regions": []},
+        "ocr": {"ocr_sub_score": 100, "arithmetic_ok": True},
+        "anomaly": {"score": 0},
+    }
+    assert score(**good)["label"] == "Genuine"
+    for check, evidence in {
+        "signature": {"similarity": 0.7, "decision": "forged"},
+        "tamper": {"score": 40, "regions": [{"bbox": [0, 0, 9, 9], "confidence": 0.9}]},
+        "ocr": {"ocr_sub_score": 50, "arithmetic_ok": False},
+    }.items():
+        out = score(**{**good, check: evidence})
+        assert out["score"] >= 80, (check, out)  # the average alone would have said Genuine
+        assert out["label"] == "Suspicious", (check, out)
+        assert f"failed check: {check}" in out["reason"]
+
+
 def test_anomaly_missing_also_caps_below_genuine():
     sig = {"similarity": 0.99}
     tamper = {"score": 0}
@@ -73,6 +92,7 @@ def main():
     test_all_genuine()
     test_all_forged()
     test_missing_evidence_never_genuine()
+    test_one_failed_check_is_never_outvoted()
     test_anomaly_missing_also_caps_below_genuine()
     test_all_missing()
     test_tamper_direction_inverted()

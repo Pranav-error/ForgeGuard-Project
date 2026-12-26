@@ -15,10 +15,11 @@ direction (0 = fully forged, 100 = fully genuine) before weighting:
 A missing sub-score never lets the result reach "Genuine" (5.6 in the
 Detailed Design Document): its weight is redistributed across whatever
 evidence is available, and the label is capped at "Suspicious".
+The same cap applies when a check positively found a forgery (_failed): in a
+weighted average the other checks could otherwise outvote it, and an invoice
+with a wrong total or a stranger's signature would come out "Genuine".
 """
-DEFAULT_WEIGHTS = {"signature": 0.3, "tamper": 0.3, "ocr": 0.2, "anomaly": 0.2}
-GENUINE_THRESHOLD = 80
-SUSPICIOUS_FLOOR = 40
+from .thresholds import GENUINE, SUSPICIOUS_FLOOR, WEIGHTS
 
 
 def _normalise(signature: dict | None, tamper: dict | None, ocr: dict | None, anomaly: dict | None) -> dict:
@@ -39,8 +40,22 @@ def _normalise(signature: dict | None, tamper: dict | None, ocr: dict | None, an
     return subs
 
 
-def _reason(available: dict, missing: set) -> str:
+def _failed(signature: dict | None, tamper: dict | None, ocr: dict | None) -> set:
+    """Checks whose own verdict is "forged", whatever the average says."""
+    failed = set()
+    if signature and signature.get("decision") == "forged":
+        failed.add("signature")
+    if tamper and tamper.get("regions"):
+        failed.add("tamper")
+    if ocr and ocr.get("arithmetic_ok") is False:
+        failed.add("ocr")
+    return failed
+
+
+def _reason(available: dict, missing: set, failed: set) -> str:
     parts = []
+    if failed:
+        parts.append(f"failed check: {', '.join(sorted(failed))}")
     if available:
         lowest_key = min(available, key=available.get)
         parts.append(f"lowest-confidence check: {lowest_key} ({available[lowest_key]}/100)")
@@ -56,7 +71,7 @@ def score(
     anomaly: dict | None = None,
     weights: dict | None = None,
 ) -> dict:
-    weights = weights or DEFAULT_WEIGHTS
+    weights = weights or WEIGHTS
     subs = _normalise(signature, tamper, ocr, anomaly)
     available = {k: v for k, v in subs.items() if v is not None}
     missing = set(subs) - set(available)
@@ -67,13 +82,14 @@ def score(
     total_weight = sum(weights[k] for k in available)
     final_score = round(sum(weights[k] * v for k, v in available.items()) / total_weight)
 
-    if missing:
+    failed = _failed(signature, tamper, ocr)
+    if missing or failed:
         label = "Suspicious" if final_score >= SUSPICIOUS_FLOOR else "Forged"
-    elif final_score >= GENUINE_THRESHOLD:
+    elif final_score >= GENUINE:
         label = "Genuine"
     elif final_score >= SUSPICIOUS_FLOOR:
         label = "Suspicious"
     else:
         label = "Forged"
 
-    return {"score": final_score, "label": label, "reason": _reason(available, missing), "sub_scores": subs}
+    return {"score": final_score, "label": label, "reason": _reason(available, missing, failed), "sub_scores": subs}

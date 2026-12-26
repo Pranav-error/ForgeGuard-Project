@@ -10,6 +10,8 @@ import torch
 from PIL import Image
 from scipy import ndimage
 
+from fusion.thresholds import TAMPER_PIXEL
+
 from .model import TamperLocaliser
 from .preprocess import preprocess
 
@@ -26,7 +28,7 @@ class TamperLocalisationService:
         self.model.eval()
 
     @torch.no_grad()
-    def predict(self, image: Image.Image, threshold: float = 0.5) -> dict:
+    def predict(self, image: Image.Image, threshold: float = TAMPER_PIXEL) -> dict:
         pre = preprocess(image, size=self.img_size)
         rgb = torch.from_numpy(pre["rgb"]).float().unsqueeze(0).to(self.device)
         ela = torch.from_numpy(pre["ela"]).float().unsqueeze(0).unsqueeze(0).to(self.device)

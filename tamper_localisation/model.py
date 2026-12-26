@@ -76,3 +76,38 @@ class TamperLocaliser(nn.Module):
         d3 = self.up3(torch.cat([d2, r1], dim=1))
         logits = self.out_conv(d3)
         return nn.functional.interpolate(logits, size=rgb.shape[-2:], mode="bilinear", align_corners=False)
+
+
+def _double_conv(in_ch: int, out_ch: int, stride: int) -> nn.Sequential:
+    layers = []
+    for i, o, st in ((in_ch, out_ch, stride), (out_ch, out_ch, 1)):
+        layers += [nn.Conv2d(i, o, 3, st, 1, bias=False), nn.GroupNorm(8, o), nn.ReLU(inplace=True)]
+    return nn.Sequential(*layers)
+
+
+class TamperLocaliserV2(nn.Module):
+    """Five-level U-Net on SRM + RGB + ELA, for crops at original resolution (sides divisible by 32).
+
+    TamperLocaliser could not memorise 16 real crops in eval mode (F1 0.55): BatchNorm statistics differ
+    between forged and genuine crops, and it sees only about 22 px around a pixel. GroupNorm has no
+    running statistics, five levels see the surrounding text line, and the half-resolution first stage
+    makes a training step more than twice as fast.
+    """
+
+    def __init__(self, channels: tuple[int, ...] = (32, 48, 64, 96, 128)):
+        super().__init__()
+        self.srm = SRMFilter(in_channels=3)
+        ins = (3 + 1 + self.srm.out_channels, *channels)
+        self.down = nn.ModuleList(_double_conv(i, o, 2) for i, o in zip(ins, channels))
+        self.up = nn.ModuleList(_double_conv(channels[k] + channels[k - 1], channels[k - 1], 1) for k in range(len(channels) - 1, 0, -1))
+        self.out_conv = nn.Conv2d(channels[0], 1, 1)
+
+    def forward(self, rgb: torch.Tensor, ela: torch.Tensor) -> torch.Tensor:
+        x = torch.cat([rgb, ela, self.srm(rgb) * 4], dim=1)
+        feats = []
+        for d in self.down:
+            x = d(x)
+            feats.append(x)
+        for up, skip in zip(self.up, feats[-2::-1]):
+            x = up(torch.cat([nn.functional.interpolate(x, scale_factor=2, mode="nearest"), skip], dim=1))
+        return nn.functional.interpolate(self.out_conv(x), scale_factor=2, mode="bilinear", align_corners=False)

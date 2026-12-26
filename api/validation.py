@@ -8,7 +8,7 @@ even though nothing downstream was actually unsafe.
 import io
 
 from fastapi import HTTPException, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 ALLOWED_DOC_TYPES = {"identity", "certificate", "invoice", "legal"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10MB -- generous for a scanned page, not for abuse
@@ -23,7 +23,7 @@ def require_doc_type(doc_type: str) -> str:
 async def load_image(upload: UploadFile) -> Image.Image:
     """Read, size-check, and decode an upload -- the one place this happens, so every route
     that accepts a file gets the same 400s instead of a 500 on bad input."""
-    data = await upload.read()
+    data = await upload.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, f"file too large (max {MAX_UPLOAD_BYTES // (1024*1024)}MB)")
     if not data:
@@ -31,10 +31,13 @@ async def load_image(upload: UploadFile) -> Image.Image:
     try:
         img = Image.open(io.BytesIO(data))
         return img.convert("RGB")
-    except (UnidentifiedImageError, OSError):
-        # UnidentifiedImageError: the header isn't a format PIL recognises.
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        # OSError also covers UnidentifiedImageError: the header isn't a format PIL recognises.
         # OSError: the header looked valid but the pixel data is truncated/corrupt --
         # PIL only decodes pixels lazily in .load() (triggered here by .convert()), so a
         # truncated file passes Image.open() and only fails here. Found live: a PNG sliced
         # off mid-stream 500'd instead of returning a clean 400.
+        # ValueError, SyntaxError: some PIL decoders raise these on corrupt chunks (found by
+        # fuzzing PNG, PPM and TIFF files).
+        # DecompressionBombError: a tiny file claiming a gigantic pixel size.
         raise HTTPException(400, f"'{upload.filename}' is not a readable image")

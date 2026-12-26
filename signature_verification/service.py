@@ -9,15 +9,15 @@ import numpy as np
 import torch
 from PIL import Image
 
-from .cleaner import clean
-from .detector import detect
-from .encoder import SignatureEncoder
+from fusion.thresholds import SIGNATURE_SIMILARITY
 
-DEFAULT_THRESHOLD = 0.75
+from .cleaner import prepare
+from .detector import detect
+from .encoder import EMBED_DIM, SignatureEncoder
 
 
 class SignatureService:
-    def __init__(self, checkpoint: str | None = None, device: str | None = None, threshold: float = DEFAULT_THRESHOLD):
+    def __init__(self, checkpoint: str | None = None, device: str | None = None, threshold: float = SIGNATURE_SIMILARITY):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = threshold
         self.model = SignatureEncoder().to(self.device)
@@ -27,14 +27,14 @@ class SignatureService:
 
     @torch.no_grad()
     def embed(self, crop: Image.Image) -> np.ndarray:
-        """Crop -> clean -> embedding (used both at verify time and to register a reference)."""
-        cleaned = clean(crop)
-        arr = np.asarray(cleaned.resize((128, 128)), dtype=np.float32) / 255.0
+        """Crop -> stroke shape -> embedding (used both at verify time and to register a reference)."""
+        arr = prepare(crop).astype(np.float32) / 255.0
         x = torch.from_numpy(arr).unsqueeze(0).unsqueeze(0).to(self.device)
         return self.model(x)[0].cpu().numpy()
 
     def verify(self, page: Image.Image, references: list[np.ndarray]) -> dict:
         """FR-S3: detect + clean + embed the page's signature, compare to references."""
+        references = [r for r in references if len(r) == EMBED_DIM]  # stored by an older model: register them again
         if not references:
             return {"similarity": None, "decision": "no_references", "bbox": None}
 
@@ -48,6 +48,6 @@ class SignatureService:
         embedding = self.embed(crop)
 
         sims = [float(np.dot(embedding, ref)) for ref in references]
-        similarity = max(sims)
+        similarity = max(-1.0, min(1.0, max(sims)))  # float rounding can give 1.0000001
         decision = "genuine" if similarity >= self.threshold else "forged"
         return {"similarity": similarity, "decision": decision, "bbox": bbox}

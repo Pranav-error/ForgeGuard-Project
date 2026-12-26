@@ -4,8 +4,7 @@
 scanned or photographed document — an identity card, academic certificate, transcript, invoice,
 bank statement, or signed legal page — and returns an explainable, evidence-based authenticity
 decision: a 0–100 score, a label (**Genuine / Suspicious / Forged**), a plain-language reason, a
-visual heatmap of any tampered region, and a tamper-evident record that the decision itself was
-never altered after the fact.
+visual heatmap of any tampered region, and a tamper-evident record of which document was verified.
 
 It is a college major project (REVA University, School of Computer Science & Engineering,
 REVA Internship Opportunities program), built around five independent evidence sources combined
@@ -34,7 +33,8 @@ documents is implemented, trained, tested, and verified working end to end throu
 - [Competitive research behind this round](#competitive-research-behind-this-round)
 - [Data design](#data-design)
 - [Setup and running the system](#setup-and-running-the-system)
-- [Training results](#training-results)
+- [Results on real data](#results-on-real-data)
+- [Training results on synthetic data](#training-results-on-synthetic-data)
 - [Real-data fine-tuning (Phase 2)](#real-data-fine-tuning-phase-2)
 - [Testing](#testing)
 - [What's real vs. what's a documented stand-in](#whats-real-vs-whats-a-documented-stand-in)
@@ -62,9 +62,10 @@ catches every forgery type:
    outside the other three checks' training distribution.
 
 A fifth stage, **fusion**, combines all available evidence into one score, label, and reason —
-never reaching "Genuine" if any check is missing — and every verification is written to an
-append-only audit log and **anchored on a local hash-chain ledger**, so a later attempt to alter a
-past decision in the database is cryptographically detectable.
+never reaching "Genuine" if any check is missing or found a forgery — and every verification is
+written to an append-only audit log and **anchored on a local hash-chain ledger**, so a later
+change to a past document's stored hash is detectable. The score and label themselves are not
+part of the hash yet, see [The Ledger](#the-ledger-phase-2--blockchain-style-anchoring-ledger).
 
 ## Architecture
 
@@ -132,7 +133,16 @@ ForgeGuard-Project/
 ├── ledger/                  # Phase 2 — hash-chain anchoring (pure logic)
 ├── api/                     # Orchestrator, SQLite persistence, auth/RBAC, REST routes
 ├── web/                     # React + Vite + TypeScript + Tailwind frontend (see below)
-├── scripts/                 # fetch_sidtd.py, eval_real_data.py -- real-data fine-tuning tooling
+├── scripts/                 # train_signature.py -- the signature model on real signatures
+│                             #   train_real.py -- the anomaly (and trial tamper) models on real pages
+│                             #   eval_real.py -- each model on the real test images
+│                             #   real_sets.py -- loading and leak-free train/validation/test parts
+│                             #   eval_decisions.py -- false accepts / false rejects of the whole pipeline
+│                             #   fetch_sidtd.py, eval_real_data.py -- SIDTD images for the tamper model
+│                             #   overfit_tamper.py -- can the tamper network learn at all?
+├── demo_documents/          # Five documents to try, with the results to expect (TESTING.md)
+├── tests/                   # HTTP test suite, also runs every service's self-check
+├── *_checkpoint.pt          # The three trained models the API loads
 ├── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
 │                             #   re-fetch with scripts/fetch_sidtd.py)
 ├── storage/heatmaps/        # Rendered heatmap overlays (generated at runtime, gitignored)
@@ -193,21 +203,24 @@ excerpts. Detects and localises pixel-level image tampering (splicing, inpaintin
 
 ### 2. Signature Verification (`signature_verification/`)
 
-- **`detector.py`** — a heuristic signature-region detector: finds the largest, non-line-shaped
-  ink blob on the page (connected-component analysis, filtered by area and aspect ratio to reject
-  ruled lines). No object-detector training data exists yet, so this is a documented stand-in
+- **`detector.py`** — a heuristic signature-region detector: finds the largest group of
+  neighbouring ink strokes in the lower half of the page (connected-component analysis with small
+  gaps bridged, filtered by area and aspect ratio to reject ruled lines). No object-detector training data exists yet, so this is a documented stand-in
   behind the exact same `detect()` contract a trained detector would use.
-- **`cleaner.py`** — removes ruled lines (morphological opening with a wide horizontal/vertical
-  structuring element) and small noise specks from the detected crop.
-- **`encoder.py`** — `SignatureEncoder`: a small CNN (4 conv blocks, 16→32→64→128 channels) with
-  an L2-normalised 64-dimensional embedding output, trained with **triplet loss** so that distance
-  in embedding space reflects "same signer vs. different signer" rather than any one signer's
-  identity — a new signer needs no retraining, only new reference embeddings.
+- **`cleaner.py`** — removes ruled lines (straight and across nearly the whole crop) and small noise
+  specks, scales the ink to a 224x96 canvas and redraws every stroke at one width. The encoder sees
+  only the shape of the strokes, not the pen: see [Results on real data](#results-on-real-data) for why.
+- **`encoder.py`** — `SignatureEncoder`: a small CNN (4 blocks, 24→48→96→160 channels) that keeps a
+  4x4 map of where the strokes are, with an L2-normalised 128-dimensional embedding output. It is
+  trained with **triplet loss** so that distance in embedding space reflects "same signer vs. different
+  signer" rather than any one signer's identity — a new signer needs no retraining, only new
+  reference embeddings.
 - **`dataset.py`** — synthetic "signer styles": a seeded set of stroke control points rendered
-  with small jitter for genuine variation, a different seed entirely for an impostor — a
-  genuine-vs-impostor proxy standing in for CEDAR/BHSig260 until real signature data is available.
-- **`train.py` / `evaluate.py`** — triplet-margin-loss training, and an **Equal Error Rate (EER)**
-  evaluation (the metric the literature survey's signature papers actually report).
+  with small jitter for genuine variation, a different seed entirely for an impostor.
+- **`train.py` / `evaluate.py`** — triplet-margin-loss training on those styles, and an **Equal Error
+  Rate (EER)** evaluation (the metric the literature survey's signature papers actually report).
+- The shipped checkpoint was trained from scratch on **real signatures** (ChiSig with skilled
+  forgeries, Mendeley without) and on those styles, by `scripts/train_signature.py`; see [Results on real data](#results-on-real-data).
 - **`service.py`** — `SignatureService.verify(page, references) -> {similarity, decision, bbox}`.
   Storage-agnostic by design: it takes a list of reference embeddings in, not a `signer_id` —
   looking a signer up in the `signatures` table is the orchestrator's job, keeping this module
@@ -233,6 +246,8 @@ redesigning the pipeline") — Phase 2's "later" is now.
 
 - **`model.py`** — `ConvAutoencoder`: a small convolutional encoder-decoder (16→32→64→128 channels
   down, mirrored back up) trained to reconstruct genuine documents.
+  The shipped checkpoint also learned from real letters, forms, receipts and pages; see
+  [Results on real data](#results-on-real-data).
 - **`dataset.py`** — a genuine-only synthetic document generator, deliberately independent of
   `tamper_localisation`'s generator (no shared private helpers) so this module can be replaced
   without touching the tamper module.
@@ -244,9 +259,8 @@ redesigning the pipeline") — Phase 2's "later" is now.
   forgery type (reusing `tamper_localisation`'s splice generator purely as an evaluation stand-in,
   never for training) and calibrates a detection threshold as `mean + 2·std` of genuine error.
 - **`service.py`** — `AnomalyDetectionService.predict(image) -> {score, reconstruction_error}`.
-  `score` is scaled against the calibrated threshold with a tunable `SCALE` constant — see the
-  `ponytail:` note in the file for why a narrow scale saturates almost any out-of-distribution
-  genuine page to "100% anomalous" and how `SCALE=6` was chosen after observing that live.
+  `score` is scaled against the calibrated threshold: it reaches 100 at `ANOMALY_SCALE` (6) times
+  `ANOMALY_ERROR`. Both are in `fusion/thresholds.py` and belong to the shipped checkpoint.
 
 ### 5. Fusion & Scoring (`fusion/`)
 
@@ -260,12 +274,15 @@ can't be defended to a reviewer).
   so both are inverted (`100 − score`) — a real directional bug caught and fixed while building
   the fusion layer, now covered by a dedicated regression test
   (`test_tamper_direction_inverted`, `test_anomaly_direction_inverted`).
-- `DEFAULT_WEIGHTS = {signature: 0.3, tamper: 0.3, ocr: 0.2, anomaly: 0.2}` — configuration, not
-  code, so a deployment can recalibrate per document type without a redeploy.
+- `WEIGHTS = {signature: 0.3, tamper: 0.3, ocr: 0.2, anomaly: 0.2}`. All weights and thresholds of
+  every service live in `fusion/thresholds.py`; changing one needs a redeploy.
 - **A missing sub-score never lets the result reach "Genuine"**: its weight is redistributed
   across whatever evidence *is* available, and the label is capped at "Suspicious" (or lower).
   This applies uniformly to all four sources, including the Phase 2 anomaly score.
-- The returned `reason` names the lowest-confidence available check and any missing evidence —
+- **A check that found a forgery can't be outvoted**: a signature below the similarity threshold, a
+  flagged tamper region or a total that doesn't add up caps the label at "Suspicious" as well,
+  whatever the average is.
+- The returned `reason` names any failed check, the lowest-confidence available check and any missing evidence —
   e.g. *"lowest-confidence check: tamper (28/100); missing evidence: signature"* — so a verifier
   can see exactly why a document was flagged, not just that it was.
 
@@ -277,7 +294,9 @@ decisions) and **Objective O9**.
 
 This is a **local, permissioned hash chain** — not a public/distributed blockchain. There's no
 network, no consensus, no smart contract. What it does give, which is the actual property Gap 9
-asked for: **every verification's document hash becomes tamper-evident.** Each block stores
+asked for: **every verification's document hash becomes tamper-evident.** What it doesn't cover: the block
+hashes the document, not the decision, so editing a score or label in the `verifications` table is
+*not* detected, and neither is deleting the newest block. Each block stores
 `{document_id, verification_id, document_hash, prev_hash, block_hash}`, where `block_hash` is the
 SHA-256 of everything in the block including `prev_hash` — exactly the hash-linking mechanism a
 real blockchain uses internally. `ledger/chain.py` holds the pure hash-chain math (no storage);
@@ -310,10 +329,11 @@ nothing about the schema or the query functions). Tables: `users`, `sessions`, `
 
 **Auth & RBAC** (`api/auth.py`, NFR-9): every route except `/auth/*` and `/health` requires
 `Authorization: Bearer <token>` from `/auth/login`; `/admin/*` routes additionally require the
-`admin` role. Self-registration only ever creates a `verifier` account — `api/create_admin.py`
-bootstraps an admin for testing. Passwords are SHA-256 hashed, tokens are opaque and
-non-expiring — documented as a prototype-grade implementation (see the `ponytail:` note in
-`api/auth.py`) that proves role separation end to end, not a hardened auth system.
+`admin` role. The `/documents/{id}/*` routes answer only the user who uploaded the document, or an
+admin; anyone else gets the same 404 as for an unknown id. Self-registration only ever creates a `verifier` account — `api/create_admin.py`
+bootstraps an admin for testing. Passwords are stored as salted scrypt; accounts from
+before that (plain SHA-256) are rehashed at their next login. Tokens are opaque and non-expiring —
+still a prototype-grade part (see the `ponytail:` note in `api/auth.py`).
 
 **Input validation at trust boundaries** (`api/validation.py`): every route that accepts an
 upload (`/signatures`, `/documents`, `/documents/batch`) routes through `load_image()`, which
@@ -333,10 +353,10 @@ failing the entire batch.
 | `POST /signatures` | verifier | Register a reference signature for a signer |
 | `POST /documents` | verifier | Upload a document; runs the full 5-service pipeline synchronously and returns the fused result |
 | `POST /documents/batch` | verifier | Same pipeline, one `doc_type` applied to any number of files in one request — competing products (Onfido, Jumio, AU10TIX) all offer bulk processing; this is the minimal real version |
-| `GET /documents/{id}/verification` | verifier | Re-fetch a past result from SQLite |
-| `GET /documents/{id}/heatmap` | verifier | The rendered tamper-heatmap overlay (PNG) |
-| `GET /documents/{id}/report.pdf` | verifier | A downloadable PDF verification report (`api/report.py`, reportlab) — declared as FR-U3 from the first design draft, not actually built until now |
-| `GET /documents/{id}/anchor` | verifier | The ledger block anchoring this document's hash |
+| `GET /documents/{id}/verification` | owner or admin | Re-fetch a past result from SQLite |
+| `GET /documents/{id}/heatmap` | owner or admin | The rendered tamper-heatmap overlay (PNG) |
+| `GET /documents/{id}/report.pdf` | owner or admin | A downloadable PDF verification report (`api/report.py`, reportlab) — declared as FR-U3 from the first design draft, not actually built until now |
+| `GET /documents/{id}/anchor` | owner or admin | The ledger block anchoring this document's hash |
 | `GET /admin/audit-log` | admin | The append-only audit trail |
 | `GET /admin/ledger/verify` | admin | Re-derive every ledger block's hash and report whether the chain is unbroken |
 | `GET /verifications` | verifier | The signed-in user's own past verifications (History page) |
@@ -428,9 +448,7 @@ strong document authenticity (four fused detectors) and configurable risk scorin
 weights); the honestly-missing pieces were a downloadable report (declared as FR-U3 since the
 first design draft, never built), analytics, and batch processing — all three closed this round.
 Biometric/liveness checks (selfie-to-ID face matching) remain explicitly out of scope: building
-one honestly needs real face data this project doesn't have, the same reasoning that kept the
-other learned models on synthetic stand-ins rather than a weaker, unconvincing version of a
-pretrained-face-model wrapper.
+one honestly needs real face data this project doesn't have.
 
 ## Data design
 
@@ -450,10 +468,8 @@ pretrained-face-model wrapper.
 pip install -r requirements.txt      # torch, fastapi, uvicorn, scipy, scikit-learn, etc.
 brew install tesseract               # OCR binary, shelled out to directly (no Python wrapper)
 
-# self-check every service — no dataset needed for any of them
-for m in tamper_localisation signature_verification ocr_validation fusion anomaly_detection ledger; do
-  python3 -m $m.test_module
-done
+# run all tests — no dataset needed
+python3 -m unittest discover -s tests -t .
 
 # run the backend
 uvicorn api.main:app --reload
@@ -478,9 +494,12 @@ uvicorn api.main:app --reload
 
 `api/main.py` automatically loads `tamper_checkpoint.pt`, `signature_checkpoint.pt`, and
 `anomaly_checkpoint.pt` from the repo root if present. The three checkpoints trained for this
-project (see [Training results](#training-results)) are committed to the repo — small enough
-(~3.4MB total) that there's no reason to make a hosted deployment retrain on boot. Retrain your
-own with the commands below any time; the new files overwrite the committed ones.
+project (see [Results on real data](#results-on-real-data)) are committed to the repo — small enough
+(~6.6MB total) that there's no reason to make a hosted deployment retrain on boot. To train your
+own, see [Training each model](#training-each-model).
+
+**Try it:** `demo_documents/` has five documents and a reference signature.
+[`demo_documents/TESTING.md`](demo_documents/TESTING.md) lists the score and label each one should get.
 
 ### Deploying to Render
 
@@ -513,15 +532,45 @@ is what running `uvicorn api.main:app --reload` on your own machine still does.
 
 ### Training each model
 
+**The committed checkpoints were trained on real images.** The synthetic commands at the end of this section
+give weaker models, so write them to another file and not over the committed ones. Every checkpoint has its own
+threshold in `fusion/thresholds.py`: change both together.
+
+Real images (set `FORGEGUARD_DATA` to the folder described in [Image folder](#image-folder)):
+
 ```bash
-python3 -m tamper_localisation.train --epochs 15 --out tamper_checkpoint.pt
-python3 -m tamper_localisation.evaluate --checkpoint tamper_checkpoint.pt --samples 128
+mkdir -p runs
 
-python3 -m signature_verification.train --epochs 15 --out signature_checkpoint.pt
-python3 -m signature_verification.evaluate --checkpoint signature_checkpoint.pt --samples 256
+# signatures: ChiSig and Mendeley, about 25 minutes on an Apple Silicon laptop
+python3 -m scripts.train_signature --out runs/signature --steps 3000
+python3 -m scripts.eval_real signature runs/signature/signature_best.pt      # test part, and the threshold
 
-python3 -m anomaly_detection.train --epochs 15 --out anomaly_checkpoint.pt
-python3 -m anomaly_detection.evaluate --checkpoint anomaly_checkpoint.pt --samples 150
+# unusual pages: letters, forms, receipts and document pages, about 2 minutes
+python3 -m scripts.train_real anomaly --out runs/anomaly --epochs 80
+python3 -m scripts.eval_real anomaly runs/anomaly/anomaly_best.pt
+
+# edited regions: SIDTD templates and photos plus the synthetic generator
+python3 -m scripts.fetch_sidtd
+python3 -m tamper_localisation.train --real-data --epochs 10 --steps-per-epoch 30 --out runs/tamper.pt
+
+# after any change: labels of complete documents, then all tests
+python3 -m scripts.eval_decisions
+python3 -m unittest discover -s tests -t .
+```
+
+After a new signature model, register every reference signature again.
+
+Synthetic pages only, no dataset needed:
+
+```bash
+python3 -m tamper_localisation.train --epochs 15 --out runs/tamper_synthetic.pt
+python3 -m tamper_localisation.evaluate --checkpoint runs/tamper_synthetic.pt --samples 128
+
+python3 -m signature_verification.train --epochs 15 --out runs/signature_synthetic.pt
+python3 -m signature_verification.evaluate --checkpoint runs/signature_synthetic.pt --samples 256
+
+python3 -m anomaly_detection.train --epochs 15 --out runs/anomaly_synthetic.pt
+python3 -m anomaly_detection.evaluate --checkpoint runs/anomaly_synthetic.pt --samples 150
 ```
 
 ### Building the documents
@@ -542,23 +591,117 @@ Each `*_docx_build.py` must run after its matching `*_build.py` (it converts tha
 HTML output). All of these require Google Chrome installed at the default macOS path, and the
 `.docx` builds additionally require `pandoc` and `python-docx`.
 
-## Training results
+## Results on real data
+
+Measured on real images the models never saw in training. The threshold of each model was chosen on
+separate validation images, never on the test images. "Before" is the checkpoint trained on
+synthetic pages only.
+
+**Signatures** (test part, 3 references each. ChiSig: 330 signers, 645 genuine signatures, 440 skilled
+forgeries, 1,630 signatures of other people. Mendeley: 82 signers, 1,967 genuine, 410 of other people, no
+forgeries). "Sees the pen" is the previous checkpoint, "shape only" the shipped one:
+
+| | Synthetic only | Sees the pen | **Shape only (shipped)** |
+|---|---|---|---|
+| EER, skilled forgeries, ChiSig (lower is better) | 38.9% | 13.2% | **22.3%** |
+| EER, another person, ChiSig | 15.6% | 2.5% | **0.9%** |
+| EER, another person, Mendeley | - | 15.1% | **10.0%** |
+| Threshold | | 0.893 | **0.854** |
+| Skilled forgeries accepted, ChiSig | | 13.2% | **20.5%** |
+| Genuine signatures rejected, ChiSig / Mendeley | | 14.0% / 18.8% | **26.2% / 20.0%** |
+| Another person accepted, ChiSig / Mendeley | | 0.25% / 12.9% | **0% / 2.2%** |
+
+**Why a model with a worse forgery number is shipped.** The skilled forgeries in ChiSig were written with
+other ink: on 75 validation signers, ink darkness alone separates them from genuine signatures (AUC 1.0),
+and stroke width partly does (AUC 0.71). A model that sees the pen can score well without looking at the
+handwriting (shortcut learning); a trial with gray values reached 6.7% on the validation signers that way.
+A real forger can use the right pen, so the shipped model gets only the stroke shape. How much of the 13.2%
+came from the pen is not known, and small traces may remain in the shape as well (AUC 0.60 to 0.66).
+
+**How the signature model was trained:**
+
+- 1,241 signers: 996 of ChiSig (237 of them with skilled forgeries, 1,185 images) and 245 people of Mendeley.
+  Validation has 415 other signers, the test part 412. Signers are split by name (ChiSig) and by person
+  (Mendeley), so no name or person is in two parts.
+- Each step takes 12 signers, up to 4 genuine and 4 forged images each, and 3 synthetic styles. A skilled
+  forgery counts as a different signer. Images are rotated, scaled and shifted at random.
+- 3,000 steps; the weights with the best validation result (step 2,250) are shipped.
+- Of the Mendeley set, 1,399 repeated images were left out, and people whose images also appear under another
+  person.
+- A second round with forgeries in half of every batch and randomly bent strokes gave no gain (26.2% on
+  validation, the same as before) and is not used. On signers it trained on the model reaches 10%, on
+  comparable new ones 20%: it needs more real forgeries, not more training.
+
+**Unusual pages** (120 scanned letters and forms, 40 receipts, 200 document pages):
+
+| | Before | Now |
+|---|---|---|
+| Genuine pages flagged by mistake, at the shipped threshold | 100% | **3.5 to 5%** |
+| Telling a copied-and-moved patch from a genuine page (AUC, 0.5 = guessing) | 0.50 | 0.51 to 0.53 |
+| Really edited pages (RTM) flagged | - | 4.7% |
+
+**Edited regions** (RTM test part: 300 edited and 200 genuine pages): pixel IoU 0.003, page AUC 0.57,
+and 55% of the genuine pages get a false region. **On real edits this detector is close to guessing.**
+Four training attempts on real edited pages did not change that, so its checkpoint is unchanged.
+
+What this means in use:
+
+- A signature result is a reason to look closer, not proof: about 1 in 5 skilled forgeries is accepted,
+  and 1 in 4 (ChiSig) to 1 in 5 (Mendeley) genuine signatures is rejected.
+- All skilled forgeries are of Chinese signatures; Indian signatures are untested. One volunteer may have
+  written signatures in both the training and the test part, because ChiSig doesn't name its writers.
+- **After an update to this version every reference signature must be registered again.** The new model
+  can't compare with references stored by the old one.
+
+Reproduce: `python3 -m scripts.eval_real signature signature_checkpoint.pt` and
+`python3 -m scripts.eval_real anomaly anomaly_checkpoint.pt` (set `FORGEGUARD_DATA` to the image folder).
+
+### Data used
+
+This is an academic project; the images are not ours.
+
+| Dataset | Used for | Terms | Where |
+|---|---|---|---|
+| [ChiSig](https://github.com/dskezju/ChiSig) | signatures | non-commercial purposes only | from its authors |
+| [Offline Handwriting Signature](https://data.mendeley.com/datasets/ghvhwcpkbg/1) (Mendeley) | signatures, genuine only; repeated images left out | CC BY 4.0 | from its authors |
+| [RTM](https://github.com/DrLuo/RTM) | genuine pages, tests on edited pages | non-commercial academic research only | from its authors |
+| [RVL-CDIP](https://huggingface.co/datasets/aharley/rvl_cdip) | genuine pages | no open license | from its authors |
+| [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) | genuine receipts | CC BY 4.0 | Releases page of this repository |
+| [SIDTD](https://tc11.cvc.uab.es/datasets/SIDTD_1) | edited ID templates and photos | CC BY-SA 3.0 | Releases page of this repository |
+
+Because of these terms, use the signature and anomaly checkpoints for academic, non-commercial work only.
+
+### Image folder
+
+The scripts read `FORGEGUARD_DATA`. Images that may be shared are on the Releases page; get the others from
+their authors. The scripts expect these names, converting the originals is not automated here:
+
+| Folder | Contents |
+|---|---|
+| `chisig/` | `NAME-ID-N.jpg`, all numbers. `ID` up to 100 is a genuine writer, `ID` + 100 the forgeries of that writer |
+| `mendeley_sig/` | images, and `files.csv` with the image name in column 4 and the person in column 5 |
+| `rtm/` | `split.json`, `native/` (training), `img/` (validation and test), `mask/` |
+| `rvl_cdip/`, `cord_v2/` | page images, `.tif` or `.jpg` |
+| `sidtd_test/` | `reals/`, `fakes/`, `clips_reals/`, `clips_fakes/`, `manifest.json` |
+
+## Training results on synthetic data
 
 A 15-epoch run on each of the three learned models, on their respective synthetic generators:
 
 | Model | Metrics |
 |---|---|
 | Tamper localisation | precision 0.929, recall 0.966, **F1 0.947**, **IoU 0.900**, AUC 0.997 |
-| Signature verification | **EER 1.6%**, accuracy 98.4% at the EER threshold (0.88) |
+| Signature verification | **EER 1.6%**, accuracy 98.4% at the EER threshold (0.88) for the first checkpoint |
 | Anomaly detection | **AUC 1.000** separating genuine reconstruction error from an unseen (spliced) forgery type |
 
 These numbers describe how well each model learned its *synthetic* task, not real-document
 accuracy — see [What's real vs. what's a documented stand-in](#whats-real-vs-whats-a-documented-stand-in).
-What they do confirm, **verified live through the real API with the trained checkpoints loaded**,
+What they did confirm, **verified live through the real API with those first checkpoints loaded**,
 not just the offline eval scripts:
 
-- A genuine signature crop scores above an impostor's (55 vs. 14) through the full
-  detect→clean→embed→compare path on a realistic page — not just on clean training-style renders.
+- Through the full detect→clean→embed→compare path on generated pages, signers the model never saw
+  are told apart with an EER of 9.0% (300 signers), not the 1.6% the encoder reaches on clean
+  training-style renders.
 - A tampered page scores below a genuine one on tamper evidence (21 vs. 45).
 - A spliced page's anomaly reconstruction error is ~7× a genuine page's (0.0133 vs. 0.0019), and
   after recalibrating the score's dynamic range against that live observation, the genuine page
@@ -566,6 +709,26 @@ not just the offline eval scripts:
   saturated to the same value, which the first calibration attempt did.
 - The ledger anchors every verification, and tampering a past block's stored hash directly in the
   database — bypassing the API — is detected by `GET /admin/ledger/verify` at the exact block.
+
+### What the whole pipeline decides
+
+The numbers above are per model. `python3 -m scripts.eval_decisions` runs complete documents through
+the pipeline and counts the labels (`--samples 20`). "Before" has the same code with the old
+signature and anomaly checkpoints and thresholds:
+
+| Documents | n | Genuine | Suspicious | Forged | Before: Genuine / Suspicious / Forged |
+|---|---|---|---|---|---|
+| Generated, genuine, signed by the registered signer | 40 | **26** | 14 | 0 | 3 / 37 / 0 |
+| Generated, forged (other signer, pasted patch, wrong total) | 60 | **0** | 60 | 0 | 0 / 59 / 1 |
+| SIDTD, genuine (28 flat templates, 40 camera photos) | 68 | 0 | 66 | **2** | 0 / 23 / 45 |
+| SIDTD, forged templates held out from training | 40 | **0** | 39 | 1 | 0 / 9 / 31 |
+
+So the system accepts no forgery in this set, clears 26 of 40 genuine documents instead of 3, and calls
+2 of 68 genuine ID images forged instead of 45. The price: forged ID templates now come out as
+"Suspicious" too, where 31 of 40 used to be "Forged". That was not skill, the old thresholds called
+genuine ID images forged almost as often. On real ID images the pipeline still can't tell genuine from
+forged: the tamper score is the same for both (50 and 52 of 100), and without a signature reference
+"Genuine" is ruled out by design.
 
 ## Real-data fine-tuning (Phase 2)
 
@@ -617,15 +780,16 @@ so it wasn't kept; Round 2's architecture change (skip connections) is what actu
 number. Full writeup, per-forgery-type breakdown and reproduction steps in
 `tamper_localisation/README_REAL_DATA.md`.
 
-Only the assigned module (tamper localisation) has been retrained on real data so far; signature
-verification and anomaly detection still train on their synthetic generators only.
+Signature verification and anomaly detection were trained on real images later; see
+[Results on real data](#results-on-real-data).
 
 ## Testing
 
 Every service ships a dependency-free self-check runnable with no dataset and no trained
 checkpoint (`python3 -m <module>.test_module`), asserting real behaviour, not just "does it
 import" — shape/contract checks, known-value checks (EER on a hand-computed example, pixel metrics
-on a hand-computed 2×2 mask, hash-chain tampering detection), and directional checks (genuine >
+on a hand-computed 2×2 mask, hash-chain tampering detection, strokes surviving at 36 angles and 12 pen widths, the same signature
+written with a thin gray and a thick black pen), and directional checks (genuine >
 impostor, tamper-direction inversion, anomaly-direction inversion). All six currently pass:
 `tamper_localisation`, `signature_verification`, `ocr_validation`, `fusion`, `anomaly_detection`,
 `ledger`.
@@ -633,9 +797,15 @@ impostor, tamper-direction inversion, anomaly-direction inversion). All six curr
 Beyond the self-checks, the full system has been exercised live end to end multiple times through
 a running `uvicorn` server with real HTTP requests — registration, login, role-based 401/403s,
 signature registration, document upload with and without a registered signer, heatmap retrieval,
-audit-log listing, ledger anchoring, and ledger-tampering detection — plus a 39-case automated
-HTTP battery (`test_suite.py`) covering upload boundaries (byte-exact size limits, truncated
-files, invalid `doc_type`), batch isolation, reports and admin routes. This live-testing habit has
+audit-log listing, ledger anchoring, and ledger-tampering detection.
+
+`tests/` automates this: `python3 -m unittest discover -s tests -t .` starts the real server on
+127.0.0.1 with a throwaway data directory and checks login and password storage, who may read which
+route, upload boundaries (byte-exact size limit, truncated and corrupt files, invalid `doc_type`),
+batch isolation, one complete invoice verification and the ledger check, and runs all six
+self-checks. GitHub Actions runs the same command on every push (`.github/workflows/tests.yml`).
+
+The live testing has
 caught and fixed real bugs along the way, not just the two originally documented here (a SQLite
 thread-affinity crash under FastAPI's threadpool, and an overly-strict signature-detector area
 threshold that rejected genuine thin pen strokes): a truncated-but-header-valid upload that 500'd
@@ -654,25 +824,18 @@ ceiling and what to upgrade to. The short version:
 
 | Real, not a stand-in | Documented stand-in (training data) |
 |---|---|
-| Tesseract OCR (actual binary, actual text extraction) | `signature_verification`'s signer-style generator (stand-in for CEDAR/BHSig260) |
-| SQLite persistence (actual writes/reads) | `anomaly_detection`'s genuine-page generator |
+| Tesseract OCR (actual binary, actual text extraction) | The signature region detector (a heuristic, not a trained detector) |
+| SQLite persistence (actual writes/reads) | Copy-moved patches made from genuine pages, to test the anomaly detector |
 | The hash-chain ledger and its tamper-detection property | `tamper_localisation`'s real-world *tampered* examples — real for genuine-but-photographed inputs (SIDTD/MIDV-2020), still synthetically-composited for tampered-and-photographed ones; see below |
 | Auth/RBAC role separation | |
 | Fusion's scoring/weighting/missing-evidence logic | |
 | Every detector's fixed interface and the orchestrator's failure isolation | |
 
-The **models trained on synthetic data** (signature verification, anomaly detection) have real,
-working training/evaluation pipelines producing real metrics — but those metrics describe
-synthetic-task performance, not real-document accuracy, until each is retrained on real labelled
-data. Swapping in real data means replacing one `dataset.py` per module; every other file
-(model, service, training loop, evaluation script, orchestrator wiring) is unaffected, by design.
-
-**Tamper localisation is the exception**: it is now partly retrained on real data (see
-[Real-data fine-tuning](#real-data-fine-tuning-phase-2)) — real genuine photographs, and real
-forged *templates* recomposited onto a synthetic photographed-looking scene. The one piece still
-missing is a real photograph of an *actual* tampered physical document; what exists instead is a
-synthetic approximation of that specific case, clearly scoped as such in
-`tamper_localisation/README_REAL_DATA.md`.
+All three learned models have now seen real images, and
+[Results on real data](#results-on-real-data) says how far that carries: other people's signatures are told apart well, skilled forgeries only
+partly, the anomaly detector gives few false alarms, and edited regions are close to guessing. Still
+missing are Indian signatures and real photographs of actually tampered physical documents
+(`tamper_localisation/README_REAL_DATA.md`).
 
 ## Status
 
@@ -692,12 +855,14 @@ synthetic approximation of that specific case, clearly scoped as such in
   PDF verification report (`api/report.py`, declared as FR-U3 since the first design draft, never
   built until now), an Analytics dashboard, and batch document verification.
 
-- **Real-data fine-tuning has started**: tamper localisation (the assigned module) now trains on
+- **All three learned models are trained with real images**: tamper localisation (the assigned module) trains on
   real SIDTD/MIDV-2020 images as well as the synthetic generator, after a real false positive on
   a photographed document was found, traced and fixed live — see
   [Real-data fine-tuning](#real-data-fine-tuning-phase-2). Signature verification and anomaly
-  detection are still synthetic-only; the system is fully built and ready to retrain either the
-  moment comparable real data is sourced for them.
+  detection are trained on real images as well; see [Results on real data](#results-on-real-data).
+
+**What would help most next:** Indian signatures with skilled forgeries (such as BHSig260), and real edited
+documents for the tamper detector.
 
 What remains explicitly out of scope, by original design choice, not as incomplete work: a public
 blockchain network (the ledger is intentionally local/permissioned — see
