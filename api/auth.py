@@ -1,8 +1,11 @@
 """Auth and RBAC -- NFR-9 (Detailed Design Document Section 9).
 
-# ponytail: sha256 password hashing with no salt/pepper rotation, opaque
-# bearer tokens with no expiry. Fine to prove role separation end to end;
-# swap for passlib/bcrypt + expiring JWTs before this is internet-facing.
+Passwords are stored as salted scrypt (hashlib, no extra dependency). Accounts created
+before that have a bare SHA-256 hex digest: verify_password still accepts it, and
+/auth/login replaces it with a scrypt hash on the next successful login.
+
+# ponytail: opaque bearer tokens with no expiry. Fine to prove role separation
+# end to end; add expiry and logout before this is internet-facing.
 """
 import hashlib
 import secrets
@@ -11,12 +14,32 @@ import sqlite3
 from fastapi import Header, HTTPException
 
 
+# OWASP's 16MB scrypt profile: slow enough to matter, small enough for a 512MB instance.
+# The parameters are stored in every hash, so raising them here never locks anyone out.
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 5
+
+
+def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> str:
+    return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32).hex()
+
+
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode()).hexdigest()
+    salt = secrets.token_bytes(16)
+    digest = _scrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest}"
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return secrets.compare_digest(hash_password(password), password_hash)
+    if needs_rehash(password_hash):
+        digest = hashlib.sha256(password.encode()).hexdigest()
+        return secrets.compare_digest(digest, password_hash)
+    _, n, r, p, salt, expected = password_hash.split("$")
+    return secrets.compare_digest(_scrypt(password, bytes.fromhex(salt), int(n), int(r), int(p)), expected)
+
+
+def needs_rehash(password_hash: str) -> bool:
+    """True for the unsalted SHA-256 digests stored before scrypt."""
+    return not password_hash.startswith("scrypt$")
 
 
 def new_token() -> str:

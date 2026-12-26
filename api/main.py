@@ -90,6 +90,8 @@ def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Conne
     user = db.get_user_by_email(conn, email)
     if user is None or not auth.verify_password(password, user["password_hash"]):
         raise HTTPException(401, "invalid credentials")
+    if auth.needs_rehash(user["password_hash"]):
+        db.set_password_hash(conn, user["id"], auth.hash_password(password))
     token = auth.new_token()
     db.add_session(conn, user["id"], token)
     return {"token": token, "role": user["role"], "email": user["email"]}

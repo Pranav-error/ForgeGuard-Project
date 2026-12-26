@@ -107,6 +107,10 @@ def get_user_by_email(conn: sqlite3.Connection, email: str):
     return dict(row) if row else None
 
 
+def set_password_hash(conn: sqlite3.Connection, user_id: str, password_hash: str) -> None:
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
+
 def add_session(conn: sqlite3.Connection, user_id: str, token: str) -> None:
     conn.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user_id, _now()))
 
