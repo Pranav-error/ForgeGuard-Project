@@ -10,22 +10,14 @@ GENUINE = 80          # fused score from which a fully checked document is "Genu
 SUSPICIOUS_FLOOR = 40  # below this it is "Forged"
 
 # --- signature_verification/service.py
-SIGNATURE_SIMILARITY = 0.75  # cosine similarity from which a signature counts as the signer's
+SIGNATURE_SIMILARITY = 0.894  # cosine similarity from which a signature counts as the signer's; equal error
+                              # rate against skilled forgeries on the ChiSig validation signers. It belongs
+                              # to this signature_checkpoint.pt: change both together
 
 # --- tamper_localisation/infer.py and api/visualize.py
 TAMPER_PIXEL = 0.5  # heatmap confidence from which a pixel counts as tampered
 
 # --- anomaly_detection/service.py
-ANOMALY_ERROR = 0.00071  # mean + 2*std of genuine reconstruction error from a 15-epoch
-                         # training run (see anomaly_detection.evaluate); recalibrate
-                         # with the same command after retraining on new data
+ANOMALY_ERROR = 0.00827  # 95th percentile of the reconstruction error on 218 genuine validation pages
+                         # (scripts/eval_real.py anomaly); belongs to this anomaly_checkpoint.pt
 ANOMALY_SCALE = 6  # the score saturates at ANOMALY_SCALE * ANOMALY_ERROR
-# ponytail: the autoencoder's genuine-error variance is tight (std 7e-5), so a
-# score scaled against a narrow multiple of the threshold saturates almost any
-# out-of-sample genuine page to 100, not just real forgeries -- observed live
-# (0.0019, ~2.7x threshold, saturated under a 2x scale). A scale of 6 gives real
-# forgeries (observed ~0.013, ~18x threshold) room to sit clearly above
-# marginal genuine pages instead of both reading as "100". Re-tune it
-# against a held-out, non-training-distribution genuine sample before
-# trusting this on real documents -- the threshold itself only ever saw
-# training-distribution data.

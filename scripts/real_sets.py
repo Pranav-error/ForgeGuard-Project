@@ -53,7 +53,7 @@ def signatures(split: str) -> dict[str, dict[str, list[Path]]]:
     chi = [re.match(r"(\d+)-(\d+)-(\d+)\.jpg", p.name) for p in sorted((DATA / "chisig").glob("*.jpg"))]
     names = sorted({m[1] for m in chi})
     men = [r for r in csv.reader(open(DATA / "mendeley_sig/files.csv"))] if (DATA / "mendeley_sig/files.csv").exists() else []
-    people = sorted({r[4] for r in men})
+    people = sorted({"men" + r[4] for r in men})  # ChiSig names are bare numbers too
     part = {}
     for group in (names, people):
         g = group[:]
@@ -65,7 +65,7 @@ def signatures(split: str) -> dict[str, dict[str, list[Path]]]:
             fid = int(m[2])
             out[f"chi-{m[1]}-{fid - 100 if fid > 100 else fid}"]["forged" if fid > 100 else "genuine"].append(DATA / "chisig" / m[0])
     for r in men:
-        if part[r[4]] == split:
+        if part["men" + r[4]] == split:
             out[f"men-{r[4]}"]["genuine"].append(DATA / "mendeley_sig" / r[3])
     return dict(out)
 

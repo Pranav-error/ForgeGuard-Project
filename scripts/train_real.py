@@ -19,7 +19,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from anomaly_detection.dataset import SIZE as PAGE, GenuineDocumentDataset
 from anomaly_detection.model import ConvAutoencoder
-from signature_verification.cleaner import clean
+from signature_verification.cleaner import clean, square
 from signature_verification.dataset import render_style_sample
 from signature_verification.encoder import SignatureEncoder
 from tamper_localisation.dataset import SyntheticTamperDataset
@@ -216,7 +216,7 @@ def tamper_val(model, a, dev):
 # ---------------------------------------------------------------- signature
 def load_signatures(split):
     """signer -> {"genuine": uint8 (n,128,128), "forged": ...}, cleaned exactly like SignatureService.embed"""
-    prep = lambda p: np.asarray(clean(ink_crop(Image.open(p))).resize((128, 128)), dtype=np.uint8)
+    prep = lambda p: np.asarray(square(clean(ink_crop(Image.open(p)))).resize((128, 128)), dtype=np.uint8)
     return {s: {k: np.stack([prep(p) for p in v]) if v else np.zeros((0, 128, 128), np.uint8) for k, v in d.items()}
             for s, d in signatures(split).items()}
 
