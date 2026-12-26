@@ -571,6 +571,11 @@ forgeries, 1,630 signatures of other people):
 | At the new threshold 0.894: another person's signature accepted | - | 0.25% |
 | At the new threshold 0.894: genuine signatures rejected | - | 14.3% |
 
+**These signature numbers are probably too good.** The skilled forgeries in ChiSig were written with other
+ink: on 75 validation signers, ink darkness alone separates them from genuine signatures (AUC 1.0). The model
+sees black and white only, but stroke width still gives part of it away (AUC 0.71), so some of the 13.2% may
+come from the pen and not from the handwriting. A version that sees only the shape of the strokes is in work.
+
 **Unusual pages** (120 scanned letters and forms, 40 receipts, 200 document pages):
 
 | | Before | Now |
