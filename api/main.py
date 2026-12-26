@@ -72,6 +72,20 @@ def current_user(
     return auth.get_current_user(conn, authorization)
 
 
+def readable_document(
+    document_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict = Depends(current_user),
+) -> dict:
+    """Every /documents/{document_id}/* route goes through here: only the uploader or an admin
+    may read a document's results. Anyone else gets the same 404 as for an unknown id, so the
+    answer doesn't confirm that the document exists."""
+    document = db.get_document(conn, document_id)
+    if document is None or (document["uploaded_by"] != user["id"] and user["role"] != "admin"):
+        raise HTTPException(404, "not found")
+    return document
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -167,12 +181,11 @@ async def upload_batch(
 
 
 @app.get("/documents/{document_id}/report.pdf")
-def get_report(document_id: str, conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def get_report(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
     """FR-U3: a downloadable verification report -- every competing product in this space
     ships one; this was declared in the design docs from the start but never built until now."""
-    document = db.get_document(conn, document_id)
     verification = db.get_verification(conn, document_id)
-    if document is None or verification is None:
+    if verification is None:
         raise HTTPException(404, "not found")
     heatmap_path = STORAGE / f"{document_id}.png"
     pdf_bytes = build_report_pdf(document, verification, str(heatmap_path) if heatmap_path.exists() else None)
@@ -197,7 +210,7 @@ def list_verifications(conn: sqlite3.Connection = Depends(get_db), user: dict = 
 
 
 @app.get("/documents/{document_id}/verification")
-def get_verification(document_id: str, conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def get_verification(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
     row = db.get_verification(conn, document_id)
     if row is None:
         raise HTTPException(404, "not found")
@@ -207,7 +220,7 @@ def get_verification(document_id: str, conn: sqlite3.Connection = Depends(get_db
 
 
 @app.get("/documents/{document_id}/heatmap")
-def get_heatmap(document_id: str, user: dict = Depends(current_user)):
+def get_heatmap(document_id: str, document: dict = Depends(readable_document)):
     path = STORAGE / f"{document_id}.png"
     if not path.exists():
         raise HTTPException(404, "not found")
@@ -221,7 +234,7 @@ def audit_log(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(c
 
 
 @app.get("/documents/{document_id}/anchor")
-def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
     """Phase 2: the ledger block that anchors this document's hash (Gap 9 / O9)."""
     block = db.get_block_for_document(conn, document_id)
     if block is None:
