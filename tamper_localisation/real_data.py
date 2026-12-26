@@ -25,7 +25,7 @@ import torch
 from PIL import Image, ImageDraw, ImageFilter
 
 from .dataset import _augment  # reuse the existing blur/noise/recompression jitter
-from .preprocess import preprocess
+from .preprocess import align_mask, preprocess
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "sidtd"
 
@@ -160,6 +160,7 @@ def _diff_mask(real: Image.Image, fake: Image.Image, thresh: int = 28) -> np.nda
 
 
 def _to_tensors(composed, mask, size):
+    mask = align_mask(mask, composed)
     pre = preprocess(composed, size=size)
     rgb = torch.from_numpy(pre["rgb"]).float()
     ela = torch.from_numpy(pre["ela"]).float().unsqueeze(0)

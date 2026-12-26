@@ -11,23 +11,36 @@ import numpy as np
 from PIL import Image, ImageChops
 
 
-def deskew(img: Image.Image, max_angle: float = 10.0, step: float = 1.0) -> Image.Image:
-    """Rotate to the angle that minimises the variance of row-wise ink density.
+def skew_angle(img: Image.Image, max_angle: float = 10.0, step: float = 1.0) -> float:
+    """Rotation that gives the sharpest row-wise ink profile (largest variance of row sums).
 
     Cheap stand-in for a Hough-line deskew: good enough for small scan tilts
     and needs no extra dependency (no OpenCV).
     """
-    gray = np.asarray(img.convert("L"), dtype=np.float32)
+    gray = img.convert("L")
     best_angle, best_score = 0.0, -1.0
     angle = -max_angle
     while angle <= max_angle:
-        rotated = np.asarray(img.convert("L").rotate(angle, resample=Image.BILINEAR, fillcolor=255), dtype=np.float32)
-        row_sums = rotated.sum(axis=1)
-        score = row_sums.var()
+        rotated = np.asarray(gray.rotate(angle, resample=Image.BILINEAR, fillcolor=255), dtype=np.float32)
+        score = rotated.sum(axis=1).var()
         if score > best_score:
             best_score, best_angle = score, angle
         angle += step
-    return img.rotate(best_angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255)) if img.mode == "RGB" else img.rotate(best_angle)
+    return best_angle
+
+
+def rotate_page(img: Image.Image, angle: float) -> Image.Image:
+    return img.rotate(angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255)) if img.mode == "RGB" else img.rotate(angle)
+
+
+def deskew(img: Image.Image, max_angle: float = 10.0, step: float = 1.0) -> Image.Image:
+    return rotate_page(img, skew_angle(img, max_angle, step))
+
+
+def align_mask(mask: np.ndarray, img: Image.Image) -> np.ndarray:
+    """preprocess() deskews the page, so its label mask has to turn by the same angle."""
+    m = Image.fromarray((mask * 255).astype(np.uint8)).rotate(skew_angle(img), resample=Image.NEAREST, fillcolor=0)
+    return (np.asarray(m) > 127).astype(np.float32)
 
 
 def resize_and_normalise(img: Image.Image, size: int = 256) -> np.ndarray:

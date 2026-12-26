@@ -11,6 +11,7 @@ from .dataset import SyntheticTamperDataset
 from .evaluate import pixel_metrics
 from .infer import TamperLocalisationService
 from .model import TamperLocaliser
+from .preprocess import align_mask, preprocess
 
 
 def test_model_forward_shape():
@@ -51,7 +52,20 @@ def test_pixel_metrics_known_values():
     assert abs(m["iou"] - 1 / 3) < 1e-9
 
 
+def test_mask_turns_with_the_page():
+    """a black bar on a tilted page must still lie under its mask after deskewing"""
+    page = Image.new("RGB", (256, 256), (255, 255, 255))
+    page.paste((0, 0, 0), (30, 60, 226, 80))
+    page = page.rotate(6, resample=Image.BILINEAR, fillcolor=(255, 255, 255))
+    ink = (np.asarray(page.convert("L")) < 128).astype(np.float32)
+    after = preprocess(page, size=256)["rgb"].mean(axis=0) < 0.5
+    aligned = align_mask(ink, page) > 0.5
+    assert (after & aligned).sum() / (after | aligned).sum() > 0.8
+    assert (after & (ink > 0.5)).sum() / (after | (ink > 0.5)).sum() < 0.7
+
+
 def main():
+    test_mask_turns_with_the_page()
     test_model_forward_shape()
     test_dataset_sample_shapes()
     test_service_predict_contract()
