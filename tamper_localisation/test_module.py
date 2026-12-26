@@ -10,7 +10,7 @@ from PIL import Image
 from .dataset import SyntheticTamperDataset
 from .evaluate import pixel_metrics
 from .infer import TamperLocalisationService
-from .model import TamperLocaliser
+from .model import TamperLocaliser, TamperLocaliserV2
 from .preprocess import align_mask, preprocess
 
 
@@ -20,6 +20,7 @@ def test_model_forward_shape():
     ela = torch.rand(2, 1, 64, 64)
     out = model(rgb, ela)
     assert out.shape == (2, 1, 64, 64), out.shape
+    assert TamperLocaliserV2()(rgb, ela).shape == (2, 1, 64, 64)
 
 
 def test_dataset_sample_shapes():

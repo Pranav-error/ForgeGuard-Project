@@ -35,7 +35,8 @@ def near_duplicates(a: list[Path], b: list[Path], max_bits: int = 20) -> list[tu
 def rtm(split: str) -> list[tuple[Path, Path | None]]:
     """(image, mask or None when genuine). Training pages close to a val/test page are dropped."""
     names = json.loads((DATA / "rtm/split.json").read_text())
-    img = lambda s: [p for n in names[s] if (p := DATA / f"rtm/img/{n}.jpg").exists() and (DATA / f"rtm/mask/{n}.png").exists()]
+    # training pages at original resolution live in rtm/native; rtm/img holds val and test (original) and reduced training copies
+    img = lambda s: [p for n in names[s] if (p := DATA / f"rtm/{'native' if s == 'train' else 'img'}/{n}.jpg").exists() and (DATA / f"rtm/mask/{n}.png").exists()]
     cache = DATA / "rtm/leaks.json"
     if not cache.exists():
         test, val, train = img("test"), img("val"), img("train")

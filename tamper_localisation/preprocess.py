@@ -50,8 +50,11 @@ def resize_and_normalise(img: Image.Image, size: int = 256) -> np.ndarray:
     return np.transpose(arr, (2, 0, 1))
 
 
-def compute_ela(img: Image.Image, quality: int = 90) -> np.ndarray:
-    """Error Level Analysis: re-save at `quality` and diff against the original."""
+def compute_ela(img: Image.Image, quality: int = 90, peak: float | None = None) -> np.ndarray:
+    """Error Level Analysis: re-save at `quality` and diff against the original.
+
+    Scaled by the image's own maximum, or by a fixed `peak`: tiles of one page need the same
+    scale, and the maximum of an empty tile would blow its noise up to 1."""
     img = img.convert("RGB")
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=quality)
@@ -59,7 +62,7 @@ def compute_ela(img: Image.Image, quality: int = 90) -> np.ndarray:
     resaved = Image.open(buf)
     diff = ImageChops.difference(img, resaved)
     arr = np.asarray(diff, dtype=np.float32)
-    arr = arr / (arr.max() + 1e-6)
+    arr = np.minimum(arr / peak, 1) if peak else arr / (arr.max() + 1e-6)
     return arr.mean(axis=2)  # (H, W), single channel
 
 
