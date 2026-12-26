@@ -1,6 +1,6 @@
 # Testing ForgeGuard
 
-Six demo documents in this folder exercise every code path in the pipeline. Open the app
+Five demo documents and a reference signature in this folder exercise the whole pipeline. Open the app
 (locally at `http://127.0.0.1:8000`, or the hosted instance) and work through them in order.
 
 **Hosted instance:** https://forgeguard-2wmt.onrender.com — free tier, so the **first
@@ -22,18 +22,20 @@ Go to **Verify** from the top nav.
 
 Click **Register signature**.
 
+If you registered it before the signature model changed, register it again: old references are ignored.
+
 ## 3. Upload each document
 
-All six use `demo_signer` as the Signer ID (leave blank to see signature evidence reported as
-"missing" instead).
+Use `demo_signer` as the Signer ID for the three identity cards and leave it blank for the invoices, which have
+no signature. Results with the committed checkpoints:
 
-| File | Document type | Expect |
-|---|---|---|
-| `genuine_identity.png` | Identity card | Signature sub-score noticeably higher than the impostor/tampered cases below (genuine vs. impostor ordering holds; the model is trained on synthetic data, so don't expect a near-100 absolute score — see the README's "What's real vs. what's a documented stand-in"). OCR 100 (both fields read cleanly). |
-| `impostor_signature.png` | Identity card | Same page, but signed by a *different* synthetic signer than the registered reference — signature sub-score visibly lower than `genuine_identity`'s. |
-| `tampered_identity.png` | Identity card | Same page with a spliced patch pasted on. Tamper sub-score visibly lower than `genuine_identity`'s, and the heatmap overlay shows a reddish region where the splice landed. |
-| `invoice_correct.png` | Invoice | OCR sub-score 100 — Net ($200.00) + Tax ($20.00) = Total ($220.00), arithmetic gate passes. |
-| `invoice_mismatched.png` | Invoice | OCR sub-score 50 — Total is $500.00, which doesn't equal Net+Tax, so the arithmetic gate fails and halves the OCR sub-score. Overall label drops to Forged. |
+| File | Document type | Score, label | Signature / tamper / OCR / anomaly | Why |
+|---|---|---|---|---|
+| `genuine_identity.png` | Identity card | 94, **Genuine** | 96 / 86 / 100 / 98 | Signed by the registered signer, nothing edited. |
+| `impostor_signature.png` | Identity card | 87, **Suspicious** | 73 / 86 / 100 / 98 | Signed by someone else. The reason says `failed check: signature`, and that rules out "Genuine" whatever the average is. |
+| `tampered_identity.png` | Identity card | 62, **Suspicious** | 49 / 33 / 100 / 88 | A patch was pasted on: the heatmap marks it. |
+| `invoice_correct.png` | Invoice | 76, **Suspicious** | - / 47 / 100 / 96 | Net ($200.00) + Tax ($20.00) = Total ($220.00), so OCR is 100. Without a signature the label can't be "Genuine", and the tamper detector raises a false alarm here. |
+| `invoice_mismatched.png` | Invoice | 65, **Suspicious** | - / 54 / 50 / 96 | The total is $500.00: `failed check: ocr`. |
 
 For each upload, check:
 - The four sub-score cards (signature/tamper/ocr/anomaly) and their colors
