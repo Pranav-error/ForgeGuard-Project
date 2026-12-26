@@ -18,7 +18,7 @@ import torch
 from PIL import Image, ImageDraw, ImageFilter
 from torch.utils.data import Dataset
 
-from .preprocess import preprocess
+from .preprocess import align_mask, preprocess
 
 
 def _make_document(size: int, rng: random.Random) -> Image.Image:
@@ -82,6 +82,7 @@ class SyntheticTamperDataset(Dataset):
         else:
             mask = np.zeros((self.size, self.size), dtype=np.float32)
         img, mask = _augment(img, mask, rng)
+        mask = align_mask(mask, img)
         pre = preprocess(img, size=self.size)
         rgb = torch.from_numpy(pre["rgb"]).float()
         ela = torch.from_numpy(pre["ela"]).float().unsqueeze(0)
