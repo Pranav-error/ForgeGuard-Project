@@ -65,7 +65,7 @@ def main():
     print(f"genuine error   mean={genuine_err.mean():.5f} std={genuine_err.std():.5f}")
     print(f"anomalous error mean={anomalous_err.mean():.5f} std={anomalous_err.std():.5f}")
     print(f"       auc: {auc:.4f}")
-    print(f" threshold: {threshold:.5f}   (mean + 2*std of genuine error; use as AnomalyDetectionService(threshold=...))")
+    print(f" threshold: {threshold:.5f}   (mean + 2*std of genuine error; set ANOMALY_ERROR in fusion/thresholds.py)")
 
 
 if __name__ == "__main__":

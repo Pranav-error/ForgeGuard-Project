@@ -16,9 +16,7 @@ A missing sub-score never lets the result reach "Genuine" (5.6 in the
 Detailed Design Document): its weight is redistributed across whatever
 evidence is available, and the label is capped at "Suspicious".
 """
-DEFAULT_WEIGHTS = {"signature": 0.3, "tamper": 0.3, "ocr": 0.2, "anomaly": 0.2}
-GENUINE_THRESHOLD = 80
-SUSPICIOUS_FLOOR = 40
+from .thresholds import GENUINE, SUSPICIOUS_FLOOR, WEIGHTS
 
 
 def _normalise(signature: dict | None, tamper: dict | None, ocr: dict | None, anomaly: dict | None) -> dict:
@@ -56,7 +54,7 @@ def score(
     anomaly: dict | None = None,
     weights: dict | None = None,
 ) -> dict:
-    weights = weights or DEFAULT_WEIGHTS
+    weights = weights or WEIGHTS
     subs = _normalise(signature, tamper, ocr, anomaly)
     available = {k: v for k, v in subs.items() if v is not None}
     missing = set(subs) - set(available)
@@ -69,7 +67,7 @@ def score(
 
     if missing:
         label = "Suspicious" if final_score >= SUSPICIOUS_FLOOR else "Forged"
-    elif final_score >= GENUINE_THRESHOLD:
+    elif final_score >= GENUINE:
         label = "Genuine"
     elif final_score >= SUSPICIOUS_FLOOR:
         label = "Suspicious"

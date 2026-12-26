@@ -9,15 +9,15 @@ import numpy as np
 import torch
 from PIL import Image
 
+from fusion.thresholds import SIGNATURE_SIMILARITY
+
 from .cleaner import clean
 from .detector import detect
 from .encoder import SignatureEncoder
 
-DEFAULT_THRESHOLD = 0.75
-
 
 class SignatureService:
-    def __init__(self, checkpoint: str | None = None, device: str | None = None, threshold: float = DEFAULT_THRESHOLD):
+    def __init__(self, checkpoint: str | None = None, device: str | None = None, threshold: float = SIGNATURE_SIMILARITY):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = threshold
         self.model = SignatureEncoder().to(self.device)

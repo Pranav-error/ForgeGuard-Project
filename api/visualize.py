@@ -10,11 +10,13 @@
 import numpy as np
 from PIL import Image, ImageDraw
 
+from fusion.thresholds import TAMPER_PIXEL
+
 MASK_ALPHA = 0.38
 BOX_COLOR = (220, 38, 38)
 
 
-def overlay_heatmap(page: Image.Image, heatmap_hw: np.ndarray, regions: list[dict], threshold: float = 0.5) -> Image.Image:
+def overlay_heatmap(page: Image.Image, heatmap_hw: np.ndarray, regions: list[dict], threshold: float = TAMPER_PIXEL) -> Image.Image:
     """page: original upload. heatmap_hw: (H,W) in [0,1]. regions: TamperLocalisationService's
     top-N {bbox, confidence} list, already in heatmap-pixel coordinates."""
     size = heatmap_hw.shape[0]
