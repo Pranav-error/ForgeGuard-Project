@@ -22,6 +22,28 @@ def test_detector_finds_drawn_blob():
     assert y >= 400 * 0.5  # within the bottom search band
 
 
+def test_detector_returns_the_whole_signature():
+    # three separate strokes above a signature line, with a caption further down
+    page = Image.new("L", (500, 650), 255)
+    draw = ImageDraw.Draw(page)
+    for x in (70, 115, 160):
+        draw.line([(x, 520), (x + 15, 560), (x + 30, 530)], fill=0, width=3)
+    draw.line([(50, 575), (300, 575)], fill=0, width=2)
+    draw.text((60, 620), "Signature", fill=0)
+    x, y, w, h = detect(page)["bbox"]
+    assert abs(x - 70) <= 3 and abs(x + w - 190) <= 3, (x, w)
+    assert y >= 515 and y + h <= 566, (y, h)
+
+
+def test_signature_matches_itself_at_any_crop():
+    service = SignatureService()
+    signature = render_style_sample(style_seed=1, sample_seed=1)
+    page = Image.new("RGB", (500, 650), (255, 255, 255))
+    page.paste(signature, (200, 450))
+    out = service.verify(page, references=[service.embed(signature)])
+    assert out["similarity"] > 0.99, out
+
+
 def test_detector_none_on_blank_page():
     page = Image.new("RGB", (300, 400), (255, 255, 255))
     assert detect(page) is None
@@ -90,6 +112,8 @@ def test_service_verify_contract():
 
 def main():
     test_detector_finds_drawn_blob()
+    test_detector_returns_the_whole_signature()
+    test_signature_matches_itself_at_any_crop()
     test_detector_none_on_blank_page()
     test_cleaner_removes_long_line_keeps_signature()
     test_encoder_output_shape_and_norm()

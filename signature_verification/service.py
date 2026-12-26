@@ -11,7 +11,7 @@ from PIL import Image
 
 from fusion.thresholds import SIGNATURE_SIMILARITY
 
-from .cleaner import clean
+from .cleaner import clean, square
 from .detector import detect
 from .encoder import SignatureEncoder
 
@@ -27,8 +27,8 @@ class SignatureService:
 
     @torch.no_grad()
     def embed(self, crop: Image.Image) -> np.ndarray:
-        """Crop -> clean -> embedding (used both at verify time and to register a reference)."""
-        cleaned = clean(crop)
+        """Crop -> clean -> centred square -> embedding (used both at verify time and to register a reference)."""
+        cleaned = square(clean(crop))
         arr = np.asarray(cleaned.resize((128, 128)), dtype=np.float32) / 255.0
         x = torch.from_numpy(arr).unsqueeze(0).unsqueeze(0).to(self.device)
         return self.model(x)[0].cpu().numpy()
