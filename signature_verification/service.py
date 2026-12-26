@@ -48,6 +48,6 @@ class SignatureService:
         embedding = self.embed(crop)
 
         sims = [float(np.dot(embedding, ref)) for ref in references]
-        similarity = max(sims)
+        similarity = max(-1.0, min(1.0, max(sims)))  # float rounding can give 1.0000001
         decision = "genuine" if similarity >= self.threshold else "forged"
         return {"similarity": similarity, "decision": decision, "bbox": bbox}

@@ -40,8 +40,9 @@ def test_signature_matches_itself_at_any_crop():
     signature = render_style_sample(style_seed=1, sample_seed=1)
     page = Image.new("RGB", (500, 650), (255, 255, 255))
     page.paste(signature, (200, 450))
-    out = service.verify(page, references=[service.embed(signature)])
-    assert out["similarity"] > 0.99, out
+    x, y, w, h = detect(page)["bbox"]
+    # compare the embeddings, not their similarity: an untrained encoder finds everything similar
+    assert np.allclose(service.embed(page.crop((x, y, x + w, y + h))), service.embed(signature), atol=1e-6)
 
 
 def test_detector_none_on_blank_page():

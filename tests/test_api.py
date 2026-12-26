@@ -4,6 +4,7 @@
 
 Every document is generated here; no real document or dataset is needed.
 """
+import functools
 import hashlib
 import io
 import os
@@ -14,6 +15,7 @@ import threading
 import time
 import unittest
 import zlib
+from unittest import mock
 
 import requests
 import uvicorn
@@ -92,9 +94,16 @@ def upload(head: dict, data: bytes, doc_type: str = "identity", **form) -> reque
 
 class AuthTest(unittest.TestCase):
     def test_register_login_and_use_the_token_at_once(self):
-        # repeated: the token has to be committed before the login answer reaches the client
-        for i in range(20):
-            form = {"email": f"new{i}@example.com", "password": PASSWORD}
+        # the token has to be committed before the login answer reaches the client; the slow
+        # commit makes the wrong order fail every time instead of now and then
+        class SlowCommit(sqlite3.Connection):
+            def commit(self):
+                time.sleep(0.3)
+                super().commit()
+
+        slow = functools.partial(sqlite3.connect, factory=SlowCommit)
+        with mock.patch.object(sqlite3, "connect", slow):
+            form = {"email": "new@example.com", "password": PASSWORD}
             r = requests.post(f"{BASE}/auth/register", data=form)
             self.assertEqual((r.status_code, r.json()["role"]), (200, "verifier"))
             r = requests.post(f"{BASE}/auth/login", data=form)
