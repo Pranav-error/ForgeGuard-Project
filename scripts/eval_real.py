@@ -14,6 +14,7 @@ from PIL import Image
 from sklearn.metrics import roc_auc_score
 
 from anomaly_detection.model import ConvAutoencoder
+from fusion.thresholds import SIGNATURE_SIMILARITY
 from signature_verification.encoder import SignatureEncoder
 from tamper_localisation.infer import TamperLocalisationService
 from tamper_localisation.preprocess import skew_angle
@@ -82,8 +83,8 @@ def signature(a, dev):
     model = SignatureEncoder().to(dev)
     model.load_state_dict(torch.load(a.checkpoint, map_location=dev, weights_only=True))
     f = embedder(model, dev)
-    val = signature_scores(f, load_signatures("val"))
-    thr = {"service_0.75": 0.75, "val_skilled_eer": eer(val["genuine"], val["skilled"])[1], "val_random_eer": eer(val["genuine"], val["random"])[1]}
+    val = signature_scores(f, {k: v for k, v in load_signatures("val").items() if k[:3] == "chi"})  # only ChiSig has forgeries
+    thr = {"service": SIGNATURE_SIMILARITY, "val_skilled_eer": eer(val["genuine"], val["skilled"])[1], "val_random_eer": eer(val["genuine"], val["random"])[1]}
     data, res = load_signatures("test"), {}
     for name, d in (("all", data), ("chisig", {k: v for k, v in data.items() if k[:3] == "chi"}), ("mendeley", {k: v for k, v in data.items() if k[:3] == "men"})):
         if not d:

@@ -10,7 +10,7 @@ GENUINE = 80          # fused score from which a fully checked document is "Genu
 SUSPICIOUS_FLOOR = 40  # below this it is "Forged"
 
 # --- signature_verification/service.py
-SIGNATURE_SIMILARITY = 0.894  # cosine similarity from which a signature counts as the signer's; equal error
+SIGNATURE_SIMILARITY = 0.854  # cosine similarity from which a signature counts as the signer's; equal error
                               # rate against skilled forgeries on the ChiSig validation signers. It belongs
                               # to this signature_checkpoint.pt: change both together
 

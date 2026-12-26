@@ -1,9 +1,10 @@
 """Self-check: python3 -m signature_verification.test_module"""
 import numpy as np
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
 
-from .cleaner import clean
+from .cleaner import INPUT, clean, prepare, thin
 from .dataset import SignatureTripletDataset, render_style_sample
 from .detector import detect
 from .encoder import SignatureEncoder
@@ -61,11 +62,47 @@ def test_cleaner_removes_long_line_keeps_signature():
     assert (arr < 255).sum() > 0  # something survived (the stroke)
 
 
+def test_cleaner_keeps_a_long_straight_stroke():
+    img = Image.new("L", (200, 100), 255)
+    ImageDraw.Draw(img).line([(100, 15), (100, 85)], fill=0, width=3)
+    ImageDraw.Draw(img).line([(20, 50), (140, 50)], fill=0, width=3)
+    out = np.asarray(clean(img)) == 0
+    assert out[20:80, 100].all() and out[50, 25:135].all()
+
+
+def test_thinning_keeps_every_stroke():
+    for angle in range(0, 180, 5):
+        for width in range(1, 13):
+            img = Image.new("L", (160, 160), 0)
+            dx, dy = 60 * np.cos(np.radians(angle)), 60 * np.sin(np.radians(angle))
+            ImageDraw.Draw(img).line([(80 - dx, 80 - dy), (80 + dx, 80 + dy)], fill=255, width=width)
+            line = thin(np.asarray(img) > 0)
+            ys, xs = np.nonzero(line)
+            length = np.hypot(np.ptp(xs), np.ptp(ys))
+            assert length > 120 - 1.5 * width - 3, (angle, width, length)
+            assert line.sum() <= 2 * 121, (angle, width, line.sum())
+            assert ndimage.label(line, np.ones((3, 3)))[1] == 1, (angle, width)
+
+
+def test_input_ignores_the_pen():
+    # the same strokes with a thin gray pen and with a thick black one
+    def draw(fill, width):
+        img = Image.new("L", (300, 130), 255)
+        d = ImageDraw.Draw(img)
+        d.line([(20, 90), (80, 30), (140, 100), (200, 40), (270, 80)], fill=fill, width=width, joint="curve")
+        return prepare(img) == 0
+    a, b = draw(120, 4), draw(0, 9)
+    near = lambda m: np.asarray(Image.fromarray(m).convert("L").filter(ImageFilter.MaxFilter(7))) > 0
+    assert (a & near(b)).sum() > 0.95 * a.sum() and (b & near(a)).sum() > 0.95 * b.sum()
+    assert abs(a.sum() / b.sum() - 1) < 0.1
+    assert prepare(Image.new("L", (50, 30), 255)).min() == 255  # a blank crop stays blank
+
+
 def test_encoder_output_shape_and_norm():
     model = SignatureEncoder()
-    x = torch.rand(4, 1, 128, 128)
+    x = torch.rand(4, 1, *INPUT[::-1])
     out = model(x)
-    assert out.shape == (4, 64)
+    assert out.shape == (4, 128)
     norms = out.norm(dim=1)
     assert torch.allclose(norms, torch.ones(4), atol=1e-4)
 
@@ -103,6 +140,9 @@ def test_service_verify_contract():
     assert -1.0 <= out["similarity"] <= 1.0
     assert len(out["bbox"]) == 4
 
+    old = service.verify(page, references=[np.ones(64, dtype=np.float32)])
+    assert old["decision"] == "no_references"  # stored by the previous, 64-dimensional model
+
     out_empty = service.verify(page, references=[])
     assert out_empty["decision"] == "no_references"
 
@@ -117,6 +157,9 @@ def main():
     test_signature_matches_itself_at_any_crop()
     test_detector_none_on_blank_page()
     test_cleaner_removes_long_line_keeps_signature()
+    test_cleaner_keeps_a_long_straight_stroke()
+    test_thinning_keeps_every_stroke()
+    test_input_ignores_the_pen()
     test_encoder_output_shape_and_norm()
     test_dataset_triplet_shapes_and_style_consistency()
     test_eer_known_values()

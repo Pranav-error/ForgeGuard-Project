@@ -19,9 +19,9 @@ from torch.utils.data import DataLoader, Dataset
 
 from anomaly_detection.dataset import SIZE as PAGE, GenuineDocumentDataset
 from anomaly_detection.model import ConvAutoencoder
-from signature_verification.cleaner import clean, square
+from signature_verification.cleaner import INPUT, prepare
 from signature_verification.dataset import render_style_sample
-from signature_verification.encoder import SignatureEncoder
+from signature_verification.encoder import EMBED_DIM, SignatureEncoder
 from tamper_localisation.dataset import SyntheticTamperDataset
 from tamper_localisation.model import TamperLocaliserV2
 from tamper_localisation.preprocess import compute_ela
@@ -215,9 +215,9 @@ def tamper_val(model, a, dev):
 
 # ---------------------------------------------------------------- signature
 def load_signatures(split):
-    """signer -> {"genuine": uint8 (n,128,128), "forged": ...}, cleaned exactly like SignatureService.embed"""
-    prep = lambda p: np.asarray(square(clean(ink_crop(Image.open(p)))).resize((128, 128)), dtype=np.uint8)
-    return {s: {k: np.stack([prep(p) for p in v]) if v else np.zeros((0, 128, 128), np.uint8) for k, v in d.items()}
+    """signer -> {"genuine": uint8 (n,96,224), "forged": ...}, prepared exactly like SignatureService.embed"""
+    prep = lambda p: prepare(ink_crop(Image.open(p)))
+    return {s: {k: np.stack([prep(p) for p in v]) if v else np.zeros((0, *INPUT[::-1]), np.uint8) for k, v in d.items()}
             for s, d in signatures(split).items()}
 
 
@@ -262,7 +262,7 @@ def signature_epoch(model, opt, epoch, a, dev, data):
 def signature_scores(embed, data, refs=3, seed=SEED):
     """Deployed rule: best similarity against `refs` registered genuine samples.
     Returns genuine, skilled-forgery and random-forgery (other signer's genuine) scores."""
-    emb = {s: {k: embed(v) if len(v) else np.zeros((0, 64)) for k, v in d.items()} for s, d in data.items()}
+    emb = {s: {k: embed(v) if len(v) else np.zeros((0, EMBED_DIM)) for k, v in d.items()} for s, d in data.items()}
     rng = random.Random(seed)
     use = [s for s in emb if len(emb[s]["genuine"]) > refs]
     out = {"genuine": [], "skilled": [], "random": []}

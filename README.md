@@ -200,19 +200,20 @@ excerpts. Detects and localises pixel-level image tampering (splicing, inpaintin
   neighbouring ink strokes in the lower half of the page (connected-component analysis with small
   gaps bridged, filtered by area and aspect ratio to reject ruled lines). No object-detector training data exists yet, so this is a documented stand-in
   behind the exact same `detect()` contract a trained detector would use.
-- **`cleaner.py`** — removes ruled lines (morphological opening with a wide horizontal/vertical
-  structuring element) and small noise specks from the detected crop, then centres the ink on a
-  white square, so a page's signature and a registered reference reach the encoder at one scale.
-- **`encoder.py`** — `SignatureEncoder`: a small CNN (4 conv blocks, 16→32→64→128 channels) with
-  an L2-normalised 64-dimensional embedding output, trained with **triplet loss** so that distance
-  in embedding space reflects "same signer vs. different signer" rather than any one signer's
-  identity — a new signer needs no retraining, only new reference embeddings.
+- **`cleaner.py`** — removes ruled lines (straight and across nearly the whole crop) and small noise
+  specks, scales the ink to a 224x96 canvas and redraws every stroke at one width. The encoder sees
+  only the shape of the strokes, not the pen: see [Results on real data](#results-on-real-data) for why.
+- **`encoder.py`** — `SignatureEncoder`: a small CNN (4 blocks, 24→48→96→160 channels) that keeps a
+  4x4 map of where the strokes are, with an L2-normalised 128-dimensional embedding output. It is
+  trained with **triplet loss** so that distance in embedding space reflects "same signer vs. different
+  signer" rather than any one signer's identity — a new signer needs no retraining, only new
+  reference embeddings.
 - **`dataset.py`** — synthetic "signer styles": a seeded set of stroke control points rendered
   with small jitter for genuine variation, a different seed entirely for an impostor.
 - **`train.py` / `evaluate.py`** — triplet-margin-loss training on those styles, and an **Equal Error
   Rate (EER)** evaluation (the metric the literature survey's signature papers actually report).
-- The shipped checkpoint was then trained on **real signatures with skilled forgeries** (ChiSig) by
-  `scripts/train_real.py`; see [Results on real data](#results-on-real-data).
+- The shipped checkpoint was trained from scratch on **real signatures** (ChiSig with skilled
+  forgeries, Mendeley without) and on those styles, by `scripts/train_signature.py`; see [Results on real data](#results-on-real-data).
 - **`service.py`** — `SignatureService.verify(page, references) -> {similarity, decision, bbox}`.
   Storage-agnostic by design: it takes a list of reference embeddings in, not a `signer_id` —
   looking a signer up in the `signatures` table is the orchestrator's job, keeping this module
@@ -489,7 +490,7 @@ uvicorn api.main:app --reload
 `api/main.py` automatically loads `tamper_checkpoint.pt`, `signature_checkpoint.pt`, and
 `anomaly_checkpoint.pt` from the repo root if present. The three checkpoints trained for this
 project (see [Results on real data](#results-on-real-data)) are committed to the repo — small enough
-(~3.4MB total) that there's no reason to make a hosted deployment retrain on boot. Retrain your
+(~6.6MB total) that there's no reason to make a hosted deployment retrain on boot. Retrain your
 own with the commands below any time; the new files overwrite the committed ones.
 
 ### Deploying to Render
@@ -558,23 +559,26 @@ Measured on real images the models never saw in training. The threshold of each 
 separate validation images, never on the test images. "Before" is the checkpoint trained on
 synthetic pages only.
 
-**Signatures** (ChiSig test part: 330 signers, 3 references each; 645 genuine signatures, 440 skilled
-forgeries, 1,630 signatures of other people):
+**Signatures** (test part, 3 references each. ChiSig: 330 signers, 645 genuine signatures, 440 skilled
+forgeries, 1,630 signatures of other people. Mendeley: 82 signers, 1,967 genuine, 410 of other people, no
+forgeries). "Sees the pen" is the previous checkpoint, "shape only" the shipped one:
 
-| | Before | Now |
-|---|---|---|
-| EER, skilled forgeries (lower is better) | 38.9% | **13.2%** |
-| EER, another person's signature | 15.6% | **2.5%** |
-| AUC, skilled forgeries | 0.653 | **0.936** |
-| At the old threshold 0.75: skilled forgeries accepted | 99.3% | 74.8% |
-| At the new threshold 0.894: skilled forgeries accepted | - | 13.2% |
-| At the new threshold 0.894: another person's signature accepted | - | 0.25% |
-| At the new threshold 0.894: genuine signatures rejected | - | 14.3% |
+| | Synthetic only | Sees the pen | **Shape only (shipped)** |
+|---|---|---|---|
+| EER, skilled forgeries, ChiSig (lower is better) | 38.9% | 13.2% | **22.3%** |
+| EER, another person, ChiSig | 15.6% | 2.5% | **0.9%** |
+| EER, another person, Mendeley | - | 15.1% | **10.0%** |
+| Threshold | | 0.893 | **0.854** |
+| Skilled forgeries accepted, ChiSig | | 13.2% | **20.5%** |
+| Genuine signatures rejected, ChiSig / Mendeley | | 14.0% / 18.8% | **26.2% / 20.0%** |
+| Another person accepted, ChiSig / Mendeley | | 0.25% / 12.9% | **0% / 2.2%** |
 
-**These signature numbers are probably too good.** The skilled forgeries in ChiSig were written with other
-ink: on 75 validation signers, ink darkness alone separates them from genuine signatures (AUC 1.0). The model
-sees black and white only, but stroke width still gives part of it away (AUC 0.71), so some of the 13.2% may
-come from the pen and not from the handwriting. A version that sees only the shape of the strokes is in work.
+**Why a model with a worse forgery number is shipped.** The skilled forgeries in ChiSig were written with
+other ink: on 75 validation signers, ink darkness alone separates them from genuine signatures (AUC 1.0),
+and stroke width partly does (AUC 0.71). A model that sees the pen can score well without looking at the
+handwriting (shortcut learning); a trial with gray values reached 6.7% on the validation signers that way.
+A real forger can use the right pen, so the shipped model gets only the stroke shape. How much of the 13.2%
+came from the pen is not known, and small traces may remain in the shape as well (AUC 0.60 to 0.66).
 
 **Unusual pages** (120 scanned letters and forms, 40 receipts, 200 document pages):
 
@@ -590,9 +594,9 @@ Four training attempts on real edited pages did not change that, so its checkpoi
 
 What this means in use:
 
-- A signature result is a reason to look closer, not proof: about 1 in 7 genuine signatures is
-  rejected and about 1 in 8 skilled forgeries accepted.
-- The signatures are Chinese. Indian signatures are untested, and one volunteer may have written
+- A signature result is a reason to look closer, not proof: about 1 in 5 skilled forgeries is accepted,
+  and 1 in 4 (ChiSig) to 1 in 5 (Mendeley) genuine signatures is rejected.
+- All skilled forgeries are of Chinese signatures. Indian signatures are untested, and one volunteer may have written
   signatures in both the training and the test part, because ChiSig doesn't name its writers.
 - **After an update to this version every reference signature must be registered again.** The new model
   can't compare with references stored by the old one.
@@ -607,6 +611,7 @@ This is an academic project; the images are not ours.
 | Dataset | Used for | Terms | Where |
 |---|---|---|---|
 | [ChiSig](https://github.com/dskezju/ChiSig) | signatures | non-commercial purposes only | from its authors |
+| [Offline Handwriting Signature](https://data.mendeley.com/datasets/ghvhwcpkbg/1) (Mendeley) | signatures, genuine only; repeated images left out | CC BY 4.0 | from its authors |
 | [RTM](https://github.com/DrLuo/RTM) | genuine pages, tests on edited pages | non-commercial academic research only | from its authors |
 | [RVL-CDIP](https://huggingface.co/datasets/aharley/rvl_cdip) | genuine pages | no open license | from its authors |
 | [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) | genuine receipts | CC BY 4.0 | Releases page of this repository |
@@ -621,7 +626,7 @@ A 15-epoch run on each of the three learned models, on their respective syntheti
 | Model | Metrics |
 |---|---|
 | Tamper localisation | precision 0.929, recall 0.966, **F1 0.947**, **IoU 0.900**, AUC 0.997 |
-| Signature verification | **EER 1.6%**, accuracy 98.4% at the EER threshold (0.88); the shipped checkpoint, trained further on real signatures: EER 0.2% |
+| Signature verification | **EER 1.6%**, accuracy 98.4% at the EER threshold (0.88) for the first checkpoint |
 | Anomaly detection | **AUC 1.000** separating genuine reconstruction error from an unseen (spliced) forgery type |
 
 These numbers describe how well each model learned its *synthetic* task, not real-document
@@ -648,12 +653,12 @@ signature and anomaly checkpoints and thresholds:
 
 | Documents | n | Genuine | Suspicious | Forged | Before: Genuine / Suspicious / Forged |
 |---|---|---|---|---|---|
-| Generated, genuine, signed by the registered signer | 40 | **24** | 16 | 0 | 3 / 37 / 0 |
+| Generated, genuine, signed by the registered signer | 40 | **26** | 14 | 0 | 3 / 37 / 0 |
 | Generated, forged (other signer, pasted patch, wrong total) | 60 | **0** | 60 | 0 | 0 / 59 / 1 |
 | SIDTD, genuine (28 flat templates, 40 camera photos) | 68 | 0 | 66 | **2** | 0 / 23 / 45 |
 | SIDTD, forged templates held out from training | 40 | **0** | 39 | 1 | 0 / 9 / 31 |
 
-So the system accepts no forgery in this set, clears 24 of 40 genuine documents instead of 3, and calls
+So the system accepts no forgery in this set, clears 26 of 40 genuine documents instead of 3, and calls
 2 of 68 genuine ID images forged instead of 45. The price: forged ID templates now come out as
 "Suspicious" too, where 31 of 40 used to be "Forged". That was not skill, the old thresholds called
 genuine ID images forged almost as often. On real ID images the pipeline still can't tell genuine from
@@ -761,7 +766,8 @@ ceiling and what to upgrade to. The short version:
 | Every detector's fixed interface and the orchestrator's failure isolation | |
 
 All three learned models have now seen real images, and
-[Results on real data](#results-on-real-data) says how far that carries: signatures clearly better,
+[Results on real data](#results-on-real-data) says how far that carries: other people's signatures
+are told apart well, skilled forgeries only partly,
 fewer false alarms from the anomaly detector, edited regions close to guessing. Still missing are
 Indian signatures and real photographs of actually tampered physical documents
 (`tamper_localisation/README_REAL_DATA.md`).
