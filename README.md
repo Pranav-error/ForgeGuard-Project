@@ -4,8 +4,7 @@
 scanned or photographed document — an identity card, academic certificate, transcript, invoice,
 bank statement, or signed legal page — and returns an explainable, evidence-based authenticity
 decision: a 0–100 score, a label (**Genuine / Suspicious / Forged**), a plain-language reason, a
-visual heatmap of any tampered region, and a tamper-evident record that the decision itself was
-never altered after the fact.
+visual heatmap of any tampered region, and a tamper-evident record of which document was verified.
 
 It is a college major project (REVA University, School of Computer Science & Engineering,
 REVA Internship Opportunities program), built around five independent evidence sources combined
@@ -62,9 +61,10 @@ catches every forgery type:
    outside the other three checks' training distribution.
 
 A fifth stage, **fusion**, combines all available evidence into one score, label, and reason —
-never reaching "Genuine" if any check is missing — and every verification is written to an
-append-only audit log and **anchored on a local hash-chain ledger**, so a later attempt to alter a
-past decision in the database is cryptographically detectable.
+never reaching "Genuine" if any check is missing or found a forgery — and every verification is
+written to an append-only audit log and **anchored on a local hash-chain ledger**, so a later
+change to a past document's stored hash is detectable. The score and label themselves are not
+part of the hash yet, see [The Ledger](#the-ledger-phase-2--blockchain-style-anchoring-ledger).
 
 ## Architecture
 
@@ -132,7 +132,9 @@ ForgeGuard-Project/
 ├── ledger/                  # Phase 2 — hash-chain anchoring (pure logic)
 ├── api/                     # Orchestrator, SQLite persistence, auth/RBAC, REST routes
 ├── web/                     # React + Vite + TypeScript + Tailwind frontend (see below)
-├── scripts/                 # fetch_sidtd.py, eval_real_data.py -- real-data fine-tuning tooling
+├── scripts/                 # fetch_sidtd.py, eval_real_data.py -- real-data fine-tuning tooling;
+│                             #   eval_decisions.py -- false accepts / false rejects of the whole pipeline
+├── tests/                   # HTTP test suite, also runs every service's self-check
 ├── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
 │                             #   re-fetch with scripts/fetch_sidtd.py)
 ├── storage/heatmaps/        # Rendered heatmap overlays (generated at runtime, gitignored)
@@ -193,12 +195,13 @@ excerpts. Detects and localises pixel-level image tampering (splicing, inpaintin
 
 ### 2. Signature Verification (`signature_verification/`)
 
-- **`detector.py`** — a heuristic signature-region detector: finds the largest, non-line-shaped
-  ink blob on the page (connected-component analysis, filtered by area and aspect ratio to reject
-  ruled lines). No object-detector training data exists yet, so this is a documented stand-in
+- **`detector.py`** — a heuristic signature-region detector: finds the largest group of
+  neighbouring ink strokes in the lower half of the page (connected-component analysis with small
+  gaps bridged, filtered by area and aspect ratio to reject ruled lines). No object-detector training data exists yet, so this is a documented stand-in
   behind the exact same `detect()` contract a trained detector would use.
 - **`cleaner.py`** — removes ruled lines (morphological opening with a wide horizontal/vertical
-  structuring element) and small noise specks from the detected crop.
+  structuring element) and small noise specks from the detected crop, then centres the ink on a
+  white square, so a page's signature and a registered reference reach the encoder at one scale.
 - **`encoder.py`** — `SignatureEncoder`: a small CNN (4 conv blocks, 16→32→64→128 channels) with
   an L2-normalised 64-dimensional embedding output, trained with **triplet loss** so that distance
   in embedding space reflects "same signer vs. different signer" rather than any one signer's
@@ -244,9 +247,9 @@ redesigning the pipeline") — Phase 2's "later" is now.
   forgery type (reusing `tamper_localisation`'s splice generator purely as an evaluation stand-in,
   never for training) and calibrates a detection threshold as `mean + 2·std` of genuine error.
 - **`service.py`** — `AnomalyDetectionService.predict(image) -> {score, reconstruction_error}`.
-  `score` is scaled against the calibrated threshold with a tunable `SCALE` constant — see the
-  `ponytail:` note in the file for why a narrow scale saturates almost any out-of-distribution
-  genuine page to "100% anomalous" and how `SCALE=6` was chosen after observing that live.
+  `score` is scaled against the calibrated threshold with a tunable `ANOMALY_SCALE` constant — see
+  the `ponytail:` note in `fusion/thresholds.py` for why a narrow scale saturates almost any out-of-distribution
+  genuine page to "100% anomalous" and how a scale of 6 was chosen after observing that live.
 
 ### 5. Fusion & Scoring (`fusion/`)
 
@@ -260,12 +263,15 @@ can't be defended to a reviewer).
   so both are inverted (`100 − score`) — a real directional bug caught and fixed while building
   the fusion layer, now covered by a dedicated regression test
   (`test_tamper_direction_inverted`, `test_anomaly_direction_inverted`).
-- `DEFAULT_WEIGHTS = {signature: 0.3, tamper: 0.3, ocr: 0.2, anomaly: 0.2}` — configuration, not
-  code, so a deployment can recalibrate per document type without a redeploy.
+- `WEIGHTS = {signature: 0.3, tamper: 0.3, ocr: 0.2, anomaly: 0.2}`. All weights and thresholds of
+  every service live in `fusion/thresholds.py`; changing one needs a redeploy.
 - **A missing sub-score never lets the result reach "Genuine"**: its weight is redistributed
   across whatever evidence *is* available, and the label is capped at "Suspicious" (or lower).
   This applies uniformly to all four sources, including the Phase 2 anomaly score.
-- The returned `reason` names the lowest-confidence available check and any missing evidence —
+- **A check that found a forgery can't be outvoted**: a signature below the similarity threshold, a
+  flagged tamper region or a total that doesn't add up caps the label at "Suspicious" as well,
+  whatever the average is.
+- The returned `reason` names any failed check, the lowest-confidence available check and any missing evidence —
   e.g. *"lowest-confidence check: tamper (28/100); missing evidence: signature"* — so a verifier
   can see exactly why a document was flagged, not just that it was.
 
@@ -277,7 +283,9 @@ decisions) and **Objective O9**.
 
 This is a **local, permissioned hash chain** — not a public/distributed blockchain. There's no
 network, no consensus, no smart contract. What it does give, which is the actual property Gap 9
-asked for: **every verification's document hash becomes tamper-evident.** Each block stores
+asked for: **every verification's document hash becomes tamper-evident.** What it doesn't cover: the block
+hashes the document, not the decision, so editing a score or label in the `verifications` table is
+*not* detected, and neither is deleting the newest block. Each block stores
 `{document_id, verification_id, document_hash, prev_hash, block_hash}`, where `block_hash` is the
 SHA-256 of everything in the block including `prev_hash` — exactly the hash-linking mechanism a
 real blockchain uses internally. `ledger/chain.py` holds the pure hash-chain math (no storage);
@@ -310,10 +318,11 @@ nothing about the schema or the query functions). Tables: `users`, `sessions`, `
 
 **Auth & RBAC** (`api/auth.py`, NFR-9): every route except `/auth/*` and `/health` requires
 `Authorization: Bearer <token>` from `/auth/login`; `/admin/*` routes additionally require the
-`admin` role. Self-registration only ever creates a `verifier` account — `api/create_admin.py`
-bootstraps an admin for testing. Passwords are SHA-256 hashed, tokens are opaque and
-non-expiring — documented as a prototype-grade implementation (see the `ponytail:` note in
-`api/auth.py`) that proves role separation end to end, not a hardened auth system.
+`admin` role. The `/documents/{id}/*` routes answer only the user who uploaded the document, or an
+admin; anyone else gets the same 404 as for an unknown id. Self-registration only ever creates a `verifier` account — `api/create_admin.py`
+bootstraps an admin for testing. Passwords are stored as salted scrypt; accounts from
+before that (plain SHA-256) are rehashed at their next login. Tokens are opaque and non-expiring —
+still a prototype-grade part (see the `ponytail:` note in `api/auth.py`).
 
 **Input validation at trust boundaries** (`api/validation.py`): every route that accepts an
 upload (`/signatures`, `/documents`, `/documents/batch`) routes through `load_image()`, which
@@ -333,10 +342,10 @@ failing the entire batch.
 | `POST /signatures` | verifier | Register a reference signature for a signer |
 | `POST /documents` | verifier | Upload a document; runs the full 5-service pipeline synchronously and returns the fused result |
 | `POST /documents/batch` | verifier | Same pipeline, one `doc_type` applied to any number of files in one request — competing products (Onfido, Jumio, AU10TIX) all offer bulk processing; this is the minimal real version |
-| `GET /documents/{id}/verification` | verifier | Re-fetch a past result from SQLite |
-| `GET /documents/{id}/heatmap` | verifier | The rendered tamper-heatmap overlay (PNG) |
-| `GET /documents/{id}/report.pdf` | verifier | A downloadable PDF verification report (`api/report.py`, reportlab) — declared as FR-U3 from the first design draft, not actually built until now |
-| `GET /documents/{id}/anchor` | verifier | The ledger block anchoring this document's hash |
+| `GET /documents/{id}/verification` | owner or admin | Re-fetch a past result from SQLite |
+| `GET /documents/{id}/heatmap` | owner or admin | The rendered tamper-heatmap overlay (PNG) |
+| `GET /documents/{id}/report.pdf` | owner or admin | A downloadable PDF verification report (`api/report.py`, reportlab) — declared as FR-U3 from the first design draft, not actually built until now |
+| `GET /documents/{id}/anchor` | owner or admin | The ledger block anchoring this document's hash |
 | `GET /admin/audit-log` | admin | The append-only audit trail |
 | `GET /admin/ledger/verify` | admin | Re-derive every ledger block's hash and report whether the chain is unbroken |
 | `GET /verifications` | verifier | The signed-in user's own past verifications (History page) |
@@ -450,10 +459,8 @@ pretrained-face-model wrapper.
 pip install -r requirements.txt      # torch, fastapi, uvicorn, scipy, scikit-learn, etc.
 brew install tesseract               # OCR binary, shelled out to directly (no Python wrapper)
 
-# self-check every service — no dataset needed for any of them
-for m in tamper_localisation signature_verification ocr_validation fusion anomaly_detection ledger; do
-  python3 -m $m.test_module
-done
+# run all tests — no dataset needed
+python3 -m unittest discover -s tests -t .
 
 # run the backend
 uvicorn api.main:app --reload
@@ -557,8 +564,9 @@ accuracy — see [What's real vs. what's a documented stand-in](#whats-real-vs-w
 What they do confirm, **verified live through the real API with the trained checkpoints loaded**,
 not just the offline eval scripts:
 
-- A genuine signature crop scores above an impostor's (55 vs. 14) through the full
-  detect→clean→embed→compare path on a realistic page — not just on clean training-style renders.
+- Through the full detect→clean→embed→compare path on generated pages, signers the model never saw
+  are told apart with an EER of 9.0% (300 signers), not the 1.6% the encoder reaches on clean
+  training-style renders.
 - A tampered page scores below a genuine one on tamper evidence (21 vs. 45).
 - A spliced page's anomaly reconstruction error is ~7× a genuine page's (0.0133 vs. 0.0019), and
   after recalibrating the score's dynamic range against that live observation, the genuine page
@@ -566,6 +574,24 @@ not just the offline eval scripts:
   saturated to the same value, which the first calibration attempt did.
 - The ledger anchors every verification, and tampering a past block's stored hash directly in the
   database — bypassing the API — is detected by `GET /admin/ledger/verify` at the exact block.
+
+### What the whole pipeline decides
+
+The numbers above are per model. `python3 -m scripts.eval_decisions` runs complete documents through
+the pipeline and counts the labels (committed checkpoints, `--samples 20`):
+
+| Documents | n | Genuine | Suspicious | Forged |
+|---|---|---|---|---|
+| Generated, genuine, signed by the registered signer | 40 | 3 | 37 | 0 |
+| Generated, forged (other signer, pasted patch, wrong total) | 60 | 0 | 59 | 1 |
+| SIDTD, genuine (28 flat templates, 40 camera photos) | 68 | 0 | 23 | 45 |
+| SIDTD, forged templates held out from training | 40 | 0 | 9 | 31 |
+
+So the system accepts no forgery in this set, but it clears hardly any genuine document, and on real
+ID images it can't tell genuine from forged. For the generated pages the cause is the anomaly
+threshold: it was calibrated on ruled-line pages, so any page with real text scores as abnormal. On
+the SIDTD images the tamper score is the same for genuine and forged templates (50 and 52 of 100),
+the anomaly score is saturated, and without a signature reference "Genuine" is ruled out by design.
 
 ## Real-data fine-tuning (Phase 2)
 
@@ -633,9 +659,15 @@ impostor, tamper-direction inversion, anomaly-direction inversion). All six curr
 Beyond the self-checks, the full system has been exercised live end to end multiple times through
 a running `uvicorn` server with real HTTP requests — registration, login, role-based 401/403s,
 signature registration, document upload with and without a registered signer, heatmap retrieval,
-audit-log listing, ledger anchoring, and ledger-tampering detection — plus a 39-case automated
-HTTP battery (`test_suite.py`) covering upload boundaries (byte-exact size limits, truncated
-files, invalid `doc_type`), batch isolation, reports and admin routes. This live-testing habit has
+audit-log listing, ledger anchoring, and ledger-tampering detection.
+
+`tests/` automates this: `python3 -m unittest discover -s tests -t .` starts the real server on
+127.0.0.1 with a throwaway data directory and checks login and password storage, who may read which
+route, upload boundaries (byte-exact size limit, truncated and corrupt files, invalid `doc_type`),
+batch isolation, one complete invoice verification and the ledger check, and runs all six
+self-checks. GitHub Actions runs the same command on every push (`.github/workflows/tests.yml`).
+
+The live testing has
 caught and fixed real bugs along the way, not just the two originally documented here (a SQLite
 thread-affinity crash under FastAPI's threadpool, and an overly-strict signature-detector area
 threshold that rejected genuine thin pen strokes): a truncated-but-header-valid upload that 500'd
