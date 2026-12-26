@@ -6,7 +6,7 @@ numpy
 scipy
 scikit-learn
 pillow
-fastapi
+fastapi>=0.121  # Depends(scope=...) in api/main.py
 uvicorn
 python-multipart
 requests

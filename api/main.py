@@ -57,6 +57,9 @@ def startup():
 
 
 def get_db():
+    """Use as Depends(get_db, scope="function"): the commit then happens before the response is
+    sent. With FastAPI's default scope it happens after, so a client could use the token from
+    /auth/login before it was stored and get a 401."""
     conn = db.connect(DB_PATH)
     try:
         yield conn
@@ -66,7 +69,7 @@ def get_db():
 
 
 def current_user(
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
     authorization: str | None = Header(default=None),
 ) -> dict:
     return auth.get_current_user(conn, authorization)
@@ -74,7 +77,7 @@ def current_user(
 
 def readable_document(
     document_id: str,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
     user: dict = Depends(current_user),
 ) -> dict:
     """Every /documents/{document_id}/* route goes through here: only the uploader or an admin
@@ -92,7 +95,7 @@ def health():
 
 
 @app.post("/auth/register")
-def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db)):
+def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
     if db.get_user_by_email(conn, email):
         raise HTTPException(409, "email already registered")
     user_id = db.add_user(conn, email, auth.hash_password(password), role="verifier")
@@ -100,7 +103,7 @@ def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Co
 
 
 @app.post("/auth/login")
-def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db)):
+def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
     user = db.get_user_by_email(conn, email)
     if user is None or not auth.verify_password(password, user["password_hash"]):
         raise HTTPException(401, "invalid credentials")
@@ -115,7 +118,7 @@ def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Conne
 async def register_signature(
     signer_id: str = Form(...),
     image: UploadFile = None,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
     user: dict = Depends(current_user),
 ):
     if image is None:
@@ -147,7 +150,7 @@ async def upload_document(
     file: UploadFile,
     doc_type: str = Form(...),
     signer_id: str | None = Form(None),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
     user: dict = Depends(current_user),
 ):
     require_doc_type(doc_type)
@@ -160,7 +163,7 @@ async def upload_batch(
     files: list[UploadFile],
     doc_type: str = Form(...),
     signer_id: str | None = Form(None),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
     user: dict = Depends(current_user),
 ):
     """Batch verification -- the same single-document pipeline run once per file, in one
@@ -181,7 +184,7 @@ async def upload_batch(
 
 
 @app.get("/documents/{document_id}/report.pdf")
-def get_report(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
+def get_report(document_id: str, conn: sqlite3.Connection = Depends(get_db, scope="function"), document: dict = Depends(readable_document)):
     """FR-U3: a downloadable verification report -- every competing product in this space
     ships one; this was declared in the design docs from the start but never built until now."""
     verification = db.get_verification(conn, document_id)
@@ -197,7 +200,7 @@ def get_report(document_id: str, conn: sqlite3.Connection = Depends(get_db), doc
 
 
 @app.get("/analytics/summary")
-def analytics(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def analytics(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
     # not bare "/analytics": that's also the SPA's own page route, so a hard refresh or direct
     # navigation there would hit this handler first (no auth header on a plain navigation) and
     # show raw JSON instead of the page -- caught live, same bug class as the earlier /admin fix.
@@ -205,12 +208,12 @@ def analytics(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(c
 
 
 @app.get("/verifications")
-def list_verifications(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def list_verifications(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
     return db.list_verifications_for_user(conn, user["id"])
 
 
 @app.get("/documents/{document_id}/verification")
-def get_verification(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
+def get_verification(document_id: str, conn: sqlite3.Connection = Depends(get_db, scope="function"), document: dict = Depends(readable_document)):
     row = db.get_verification(conn, document_id)
     if row is None:
         raise HTTPException(404, "not found")
@@ -228,13 +231,13 @@ def get_heatmap(document_id: str, document: dict = Depends(readable_document)):
 
 
 @app.get("/admin/audit-log")
-def audit_log(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def audit_log(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
     auth.require_admin(user)
     return db.list_audit_log(conn)
 
 
 @app.get("/documents/{document_id}/anchor")
-def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db), document: dict = Depends(readable_document)):
+def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db, scope="function"), document: dict = Depends(readable_document)):
     """Phase 2: the ledger block that anchors this document's hash (Gap 9 / O9)."""
     block = db.get_block_for_document(conn, document_id)
     if block is None:
@@ -243,7 +246,7 @@ def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db), doc
 
 
 @app.get("/admin/ledger/verify")
-def verify_ledger(conn: sqlite3.Connection = Depends(get_db), user: dict = Depends(current_user)):
+def verify_ledger(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
     """Phase 2: re-derive every block's hash and check the chain is unbroken."""
     auth.require_admin(user)
     return db.verify_chain(conn)
@@ -254,7 +257,9 @@ def verify_ledger(conn: sqlite3.Connection = Depends(get_db), user: dict = Depen
 # - every other path (/, /dashboard, /verify on a hard refresh, ...) gets the SPA shell;
 #   StaticFiles(html=True) alone only does this for "/" itself, not for client-side routes
 #   that don't correspond to a real file (confirmed live: GET /dashboard 404'd without this).
-app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
+# check_dir=False: without a frontend build (local dev against `npm run dev`, tests, CI) the
+# API still has to start; the default raises at import.
+app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets"), check_dir=False), name="assets")
 
 
 @app.get("/{full_path:path}")
