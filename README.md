@@ -814,6 +814,9 @@ batch isolation, one complete invoice verification, the retention period and the
 label or block is found), and runs all six
 self-checks. GitHub Actions runs the same command on every push (`.github/workflows/tests.yml`).
 
+`python3 -m scripts.report_cases` reruns the 16 test cases of the Phase-1 report on the demo documents and
+measures the time per page.
+
 The live testing has
 caught and fixed real bugs along the way, not just the two originally documented here (a SQLite
 thread-affinity crash under FastAPI's threadpool, and an overly-strict signature-detector area
