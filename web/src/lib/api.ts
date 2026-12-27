@@ -78,7 +78,8 @@ function checkSession(res: Response) {
 async function unwrap<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}))
   checkSession(res)
-  if (!res.ok) throw new ApiError(data.detail || `Request failed (${res.status})`)
+  // a 422 carries a list of field errors, not a sentence
+  if (!res.ok) throw new ApiError(typeof data.detail === 'string' ? data.detail : res.status === 422 ? 'Please fill in every field' : `Request failed (${res.status})`)
   return data as T
 }
 

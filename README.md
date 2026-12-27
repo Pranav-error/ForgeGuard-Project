@@ -334,8 +334,10 @@ nothing about the schema or the query functions). Tables: `users`, `sessions`, `
 `admin` role. The `/documents/{id}/*` routes answer only the user who uploaded the document, or an
 admin; anyone else gets the same 404 as for an unknown id. Self-registration only ever creates a `verifier` account — `api/create_admin.py`
 bootstraps an admin for testing. Passwords are stored as salted scrypt; accounts from
-before that (plain SHA-256) are rehashed at their next login. Tokens are opaque and non-expiring —
-still a prototype-grade part (see the `ponytail:` note in `api/auth.py`).
+before that (plain SHA-256) are rehashed at their next login. Tokens are opaque and stop working 12 hours after login.
+Five wrong passwords block that account from that address for 15 minutes, one address can create 20 accounts an hour
+(`FORGEGUARD_REGISTER_LIMIT`), and a batch holds at most 20 files. The counters are in memory, so a restart clears them;
+behind a proxy that hides the client address, everyone shares them.
 
 **Input validation at trust boundaries** (`api/validation.py`): every route that accepts an
 upload (`/signatures`, `/documents`, `/documents/batch`) routes through `load_image()`, which

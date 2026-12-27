@@ -182,3 +182,32 @@ class Explained(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(main.DB_PATH)) as conn:  # they have no ledger blocks
             conn.execute("DELETE FROM verifications WHERE document_id IN (SELECT id FROM documents WHERE uploaded_by = ?)", (user,))
             conn.commit()
+
+
+class Limits(unittest.TestCase):
+    def test_a_token_stops_working(self):
+        head = t.headers("old-token@example.com")
+        self.assertEqual(get("/verifications", head).status_code, 200)
+        with contextlib.closing(sqlite3.connect(main.DB_PATH)) as conn:
+            conn.execute("UPDATE sessions SET created_at = '2000-01-01T00:00:00+00:00' WHERE token = ?",
+                         (head["Authorization"].split()[1],))
+            conn.commit()
+        self.assertEqual(get("/verifications", head).status_code, 401)
+
+    def test_five_wrong_passwords_block_that_account_only(self):
+        t.headers("guessed@example.com"), t.headers("bystander@example.com")
+        codes = [t.login("guessed@example.com", "wrong password").status_code for _ in range(6)]
+        self.assertEqual(codes, [401] * 5 + [429])
+        self.assertEqual(t.login("Guessed@example.com").status_code, 429)  # even with the right one
+        self.assertEqual(t.login("bystander@example.com").status_code, 200)
+
+    def test_new_accounts_are_limited(self):
+        with mock.patch.object(main, "REGISTER_LIMIT", 0):
+            r = post("/auth/register", data={"email": "over@example.com", "password": t.PASSWORD})
+        self.assertEqual(r.status_code, 429)
+
+    def test_a_batch_has_a_size_limit(self):
+        head = t.headers("big-batch@example.com")
+        files = [("files", (f"{i}.png", image())) for i in range(main.MAX_BATCH_FILES + 1)]
+        self.assertEqual(post("/documents/batch", head, data={"doc_type": "legal"}, files=files).status_code, 413)
+        self.assertEqual(get("/verifications", head).json(), [])

@@ -20,7 +20,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -37,6 +37,9 @@ STORAGE = DATA_DIR / "storage" / "heatmaps"
 STORAGE.mkdir(parents=True, exist_ok=True)
 UPLOADS = DATA_DIR / "storage" / "documents"  # the original files, as uploaded
 UPLOADS.mkdir(parents=True, exist_ok=True)
+# Per client address. Behind a proxy that does not forward the address, everyone shares these.
+REGISTER_LIMIT = int(os.environ.get("FORGEGUARD_REGISTER_LIMIT", "20"))  # new accounts an hour
+MAX_BATCH_FILES = 20
 RETENTION_DAYS = float(os.environ.get("FORGEGUARD_RETENTION_DAYS", "30"))
 DB_PATH = str(DATA_DIR / "forgeguard.db")
 STATIC_DIR = ROOT / "web" / "dist"  # the built React app (web/) -- see Dockerfile
@@ -112,7 +115,10 @@ def health():
 
 
 @app.post("/auth/register")
-def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+def register(request: Request, email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+    key = f"register {request.client.host}"
+    if auth.too_many(key, REGISTER_LIMIT, 3600):
+        raise HTTPException(429, "too many new accounts from this address, try again later")
     email = auth.normalise_email(email)
     if not auth.is_email(email):
         raise HTTPException(400, "not an email address")
@@ -125,13 +131,18 @@ def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Co
     except sqlite3.IntegrityError:  # registered by another request since the check above
         raise HTTPException(409, "email already registered")
     conn.commit()
+    auth.count(key)
     return {"id": user_id, "email": email, "role": "verifier"}
 
 
 @app.post("/auth/login")
-def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+def login(request: Request, email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+    key = f"login {request.client.host} {auth.normalise_email(email)}"  # not the email alone: that locks out its owner
+    if auth.too_many(key, 5, 900):
+        raise HTTPException(429, "too many failed logins, try again in 15 minutes")
     user = db.get_user_by_email(conn, email)
     if user is None or not auth.verify_password(password, user["password_hash"]):
+        auth.count(key)
         raise HTTPException(401, "invalid credentials")
     if auth.needs_rehash(user["password_hash"]):
         db.set_password_hash(conn, user["id"], auth.hash_password(password))
@@ -208,6 +219,8 @@ async def upload_batch(
     request. Competing products (Onfido, Jumio, AU10TIX) all offer bulk/batch processing;
     this is the minimal real version of that, not a separate queueing system."""
     require_doc_type(doc_type)
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(413, f"at most {MAX_BATCH_FILES} files in one batch")
     results = []
     for f in files:
         try:

@@ -95,7 +95,7 @@ export function Landing() {
           <p className="text-[15.5px] text-slate-500 max-w-md mb-8 leading-relaxed">
             ForgeGuard combines tamper localisation, signature verification, OCR validation and
             anomaly detection into one explainable score — never a bare "forged" label, always a
-            reason, a heatmap, and a tamper-evident audit trail.
+              reason and a tamper-evident audit trail, with a heatmap wherever one can be drawn.
           </p>
           <Link
             to="/login"

@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 _tmp = tempfile.TemporaryDirectory()
 os.environ["FORGEGUARD_DATA_DIR"] = _tmp.name  # read by api.main at import time
+os.environ["FORGEGUARD_REGISTER_LIMIT"] = "10000"  # every test registers from 127.0.0.1
 
 from api import auth, db, main  # noqa: E402
 from api.validation import MAX_UPLOAD_BYTES  # noqa: E402

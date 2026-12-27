@@ -4,13 +4,17 @@ Passwords are stored as salted scrypt (hashlib, no extra dependency). Accounts c
 before that have a bare SHA-256 hex digest: verify_password still accepts it, and
 /auth/login replaces it with a scrypt hash on the next successful login.
 
-# ponytail: opaque bearer tokens with no expiry. Fine to prove role separation
-# end to end; add expiry and logout before this is internet-facing.
+Tokens are opaque and stop working TOKEN_HOURS after login. Failed logins and new accounts are
+limited per client address.
+
+# ponytail: the counters are in memory, one process; a restart clears them. No server-side logout.
 """
 import hashlib
 import re
 import secrets
 import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Header, HTTPException
 
@@ -23,6 +27,20 @@ MIN_PASSWORD = 8  # for new accounts; older shorter passwords still log in
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> str:
     return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32).hex()
+
+
+TOKEN_HOURS = 12
+_events: dict[str, list[float]] = {}  # key -> times of recent events
+
+
+def too_many(key: str, limit: int, seconds: int) -> bool:
+    recent = [t for t in _events.get(key, []) if t > time.monotonic() - seconds]
+    _events[key] = recent
+    return len(recent) >= limit
+
+
+def count(key: str) -> None:
+    _events.setdefault(key, []).append(time.monotonic())
 
 
 def normalise_email(email: str) -> str:
@@ -63,8 +81,8 @@ def get_current_user(conn: sqlite3.Connection, authorization: str | None = Heade
     token = authorization.removeprefix("Bearer ")
     row = conn.execute(
         """SELECT u.id, u.email, u.role FROM sessions s
-           JOIN users u ON u.id = s.user_id WHERE s.token = ?""",
-        (token,),
+           JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.created_at > ?""",
+        (token, (datetime.now(timezone.utc) - timedelta(hours=TOKEN_HOURS)).isoformat()),
     ).fetchone()
     if row is None:
         raise HTTPException(401, "invalid or expired token")
