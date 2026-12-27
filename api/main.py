@@ -115,7 +115,11 @@ def health():
 def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
     if db.get_user_by_email(conn, email):
         raise HTTPException(409, "email already registered")
-    user_id = db.add_user(conn, email, auth.hash_password(password), role="verifier")
+    try:
+        user_id = db.add_user(conn, email, auth.hash_password(password), role="verifier")
+    except sqlite3.IntegrityError:  # registered by another request since the check above
+        raise HTTPException(409, "email already registered")
+    conn.commit()
     return {"id": user_id, "email": email, "role": "verifier"}
 
 
@@ -128,6 +132,7 @@ def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Conne
         db.set_password_hash(conn, user["id"], auth.hash_password(password))
     token = auth.new_token()
     db.add_session(conn, user["id"], token)
+    conn.commit()  # not left to get_db: its teardown needs the event loop, which an upload may be blocking
     return {"token": token, "role": user["role"], "email": user["email"]}
 
 
@@ -149,10 +154,13 @@ async def register_signature(
 async def _verify_one(conn: sqlite3.Connection, user: dict, file: UploadFile, doc_type: str, signer_id: str | None) -> dict:
     """Shared by /documents and /documents/batch -- same pipeline call, same file handling."""
     page = await load_image(file)
+    await file.seek(0)
+    data = await file.read()
+    # From here to the commit nothing may await: the database is locked for writing, and another
+    # upload that started in between would block the event loop until it gave up with a 500.
     delete_old_files()
     result = orchestrator.verify(conn, page, doc_type, signer_id, uploaded_by=user["id"])
-    await file.seek(0)
-    (UPLOADS / result["document_id"]).write_bytes(await file.read())
+    (UPLOADS / result["document_id"]).write_bytes(data)
 
     heatmap = result.pop("_heatmap")
     heatmap_url = None
@@ -163,6 +171,7 @@ async def _verify_one(conn: sqlite3.Connection, user: dict, file: UploadFile, do
         heatmap_url = f"/documents/{result['document_id']}/heatmap"
 
     result["heatmap_url"] = heatmap_url
+    conn.commit()
     return result
 
 
@@ -194,7 +203,6 @@ async def upload_batch(
     for f in files:
         try:
             r = await _verify_one(conn, user, f, doc_type, signer_id)
-            conn.commit()  # so that a later file's failure can be rolled back alone
             results.append({"filename": f.filename, **r})
         except HTTPException as e:
             results.append({"filename": f.filename, "error": e.detail})
@@ -295,4 +303,6 @@ app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets"), check_dir
 
 @app.get("/{full_path:path}")
 def spa_fallback(full_path: str):
+    if not (STATIC_DIR / "index.html").is_file():  # no frontend build
+        raise HTTPException(404, "not found")
     return FileResponse(str(STATIC_DIR / "index.html"))

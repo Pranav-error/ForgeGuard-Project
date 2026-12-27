@@ -1,6 +1,6 @@
 """Arithmetic consistency gate for financial documents -- FR-D4."""
 
-TOLERANCE = 0.02  # relative tolerance on total vs net + tax
+TOLERANCE = 1.0  # round-off to a whole unit; a share of the total would let large amounts be changed
 
 
 def check(fields: dict) -> bool | None:
@@ -12,4 +12,4 @@ def check(fields: dict) -> bool | None:
     except (KeyError, ValueError):
         return None
     expected = net + tax
-    return abs(total - expected) <= TOLERANCE * max(abs(total), 1.0)
+    return abs(total - expected) <= TOLERANCE
