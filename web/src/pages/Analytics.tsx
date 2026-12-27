@@ -23,14 +23,16 @@ export function Analytics() {
   const { session } = useAuth()
   const [data, setData] = useState<AnalyticsData | null>(null)
 
+  const [failed, setFailed] = useState(false)
+
   useEffect(() => {
     if (!session) return
-    api.analytics(session).then(setData).catch(() => setData(null))
+    api.analytics(session).then(setData).catch(() => setFailed(true))
   }, [session])
 
   if (!data) {
     return (
-      <div className="max-w-4xl mx-auto px-8 py-20 text-center text-slate-400 text-sm">Loading…</div>
+      <div className="max-w-4xl mx-auto px-4 sm:px-8 py-20 text-center text-slate-400 text-sm">{failed ? 'Could not load analytics. Reload the page to try again.' : 'Loading…'}</div>
     )
   }
 
@@ -39,7 +41,7 @@ export function Analytics() {
   const maxDaily = Math.max(1, ...data.daily.map((d) => d.count))
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Analytics</h1>
         <p className="text-[13.5px] text-slate-500">A summary of your verification activity.</p>
@@ -71,12 +73,11 @@ export function Analytics() {
                     <span className="w-20 text-xs font-semibold text-slate-600 shrink-0">{l}</span>
                     <div className="flex-1 bg-slate-100 rounded-full h-5 overflow-hidden">
                       <div
-                        className="h-full rounded-full flex items-center justify-end pr-2 text-[10px] font-bold text-white transition-[width]"
-                        style={{ width: `${Math.max(pct, count ? 8 : 0)}%`, background: LABEL_COLORS[l] }}
-                      >
-                        {count > 0 && count}
-                      </div>
+                        className="h-full rounded-full transition-[width]"
+                        style={{ width: `${pct}%`, background: LABEL_COLORS[l] }}
+                      />
                     </div>
+                    <span className="w-8 text-xs font-bold text-slate-700 text-right">{count}</span>
                   </div>
                 )
               })}
@@ -90,7 +91,7 @@ export function Analytics() {
                 <div key={d.date} className="flex-1 flex flex-col items-center justify-end h-full gap-1" title={`${d.date}: ${d.count}`}>
                   <div
                     className="w-full rounded-t bg-brand-500"
-                    style={{ height: `${Math.max((d.count / maxDaily) * 100, d.count ? 6 : 2)}%`, minHeight: 2 }}
+                    style={{ height: `${(d.count / maxDaily) * 100}%`, minHeight: d.count ? 4 : 0 }}
                   />
                 </div>
               ))}
@@ -103,7 +104,7 @@ export function Analytics() {
 
           <Card>
             <CardHead title="Average sub-scores" />
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {(['signature', 'tamper', 'ocr', 'anomaly'] as const).map((k) => (
                 <div key={k} className="text-center">
                   <div className="text-xl font-extrabold text-slate-800">{data.avg_sub_scores[k] ?? 'N/A'}</div>

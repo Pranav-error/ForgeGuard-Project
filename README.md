@@ -64,8 +64,7 @@ catches every forgery type:
 A fifth stage, **fusion**, combines all available evidence into one score, label, and reason —
 never reaching "Genuine" if any check is missing or found a forgery — and every verification is
 written to an append-only audit log and **anchored on a local hash-chain ledger**, so a later
-change to a past document's stored hash is detectable. The score and label themselves are not
-part of the hash yet, see [The Ledger](#the-ledger-phase-2--blockchain-style-anchoring-ledger).
+change to a past document's stored hash, score, label or reason is detectable, see [The Ledger](#the-ledger-phase-2--blockchain-style-anchoring-ledger).
 
 ## Architecture
 
@@ -294,10 +293,13 @@ decisions) and **Objective O9**.
 
 This is a **local, permissioned hash chain** — not a public/distributed blockchain. There's no
 network, no consensus, no smart contract. What it does give, which is the actual property Gap 9
-asked for: **every verification's document hash becomes tamper-evident.** What it doesn't cover: the block
-hashes the document, not the decision, so editing a score or label in the `verifications` table is
-*not* detected, and neither is deleting the newest block. Each block stores
-`{document_id, verification_id, document_hash, prev_hash, block_hash}`, where `block_hash` is the
+asked for: **every verification becomes tamper-evident, the document's hash and the decision.** Each block
+stores `{document_id, verification_id, document_hash, record_hash, prev_hash, block_hash}`. `record_hash` is the
+SHA-256 of everything stored about the verification (score, label, reason, sub-scores, times, document type and
+uploader), so editing one of them in the database is detected, and so is deleting a result or the newest block.
+What it doesn't cover: someone who can write to the database can delete the newest result together with its block, or
+rebuild the whole chain; only an external anchor prevents that. Blocks from before `record_hash` was added still
+cover the document's hash only. In each block, `block_hash` is the
 SHA-256 of everything in the block including `prev_hash` — exactly the hash-linking mechanism a
 real blockchain uses internally. `ledger/chain.py` holds the pure hash-chain math (no storage);
 `api/db.py` persists blocks into a `ledger_blocks` table and anchors one new block per verification
@@ -350,15 +352,16 @@ failing the entire batch.
 |---|---|---|
 | `POST /auth/register` | — | Create a `verifier` account |
 | `POST /auth/login` | — | Get a bearer token |
-| `POST /signatures` | verifier | Register a reference signature for a signer |
+| `POST /signatures` | verifier | Register a reference signature for a signer; only the account that registered it is compared against it |
 | `POST /documents` | verifier | Upload a document; runs the full 5-service pipeline synchronously and returns the fused result |
 | `POST /documents/batch` | verifier | Same pipeline, one `doc_type` applied to any number of files in one request — competing products (Onfido, Jumio, AU10TIX) all offer bulk processing; this is the minimal real version |
 | `GET /documents/{id}/verification` | owner or admin | Re-fetch a past result from SQLite |
+| `GET /documents/{id}/file` | owner or admin | The original upload, as a download; 404 once its retention period is over |
 | `GET /documents/{id}/heatmap` | owner or admin | The rendered tamper-heatmap overlay (PNG) |
 | `GET /documents/{id}/report.pdf` | owner or admin | A downloadable PDF verification report (`api/report.py`, reportlab) — declared as FR-U3 from the first design draft, not actually built until now |
-| `GET /documents/{id}/anchor` | owner or admin | The ledger block anchoring this document's hash |
+| `GET /documents/{id}/anchor` | owner or admin | The ledger block anchoring this document and its result |
 | `GET /admin/audit-log` | admin | The append-only audit trail |
-| `GET /admin/ledger/verify` | admin | Re-derive every ledger block's hash and report whether the chain is unbroken |
+| `GET /admin/ledger/verify` | admin | Re-derive every ledger block's hash, compare every stored result with its block, and report the first broken one |
 | `GET /verifications` | verifier | The signed-in user's own past verifications (History page) |
 | `GET /analytics/summary` | verifier | Label breakdown, score averages, 14-day activity series (Analytics page) — not bare `/analytics`, see below |
 | `GET /{anything-else}` | — | Falls through to the React app's `index.html` (client-side routing) — see [The Web Frontend](#the-web-frontend-web) |
@@ -456,11 +459,16 @@ one honestly needs real face data this project doesn't have.
 |---|---|
 | `users` | `id`, `email` (unique), `password_hash`, `role` (`verifier`\|`admin`), `created_at` |
 | `sessions` | `token` (PK), `user_id`, `created_at` |
-| `signatures` | `id`, `signer_id`, `embedding` (JSON float array), `created_at` — 1–5 rows per signer |
+| `signatures` | `id`, `owner_id`, `signer_id`, `embedding` (JSON float array), `created_at` — 1–5 rows per account and signer |
 | `documents` | `id`, `uploaded_by`, `doc_type`, `sha256_hash`, `uploaded_at` |
 | `verifications` | `id`, `document_id`, `signature_sub_score`, `tamper_sub_score`, `ocr_sub_score`, `anomaly_sub_score`, `final_score`, `label`, `reason_text`, `created_at` |
-| `ledger_blocks` | `block_index` (PK), `document_id`, `verification_id`, `document_hash`, `prev_hash`, `block_hash`, `created_at` |
+| `ledger_blocks` | `block_index` (PK), `document_id`, `verification_id`, `document_hash`, `prev_hash`, `block_hash`, `created_at`, `record_hash` |
 | `audit_log` | `id`, `action`, `verification_id`, `detail_json`, `created_at` — append-only, no `UPDATE`/`DELETE` path in application code |
+
+Files live next to the database under `FORGEGUARD_DATA_DIR`: the original uploads in `storage/documents/` and
+the heatmaps in `storage/heatmaps/`. Both are deleted after `FORGEGUARD_RETENTION_DAYS` (default 30; checked at
+startup and on each upload), while hashes, scores and ledger blocks stay (NFR-3). The files are not encrypted by
+the application; use an encrypted disk for real documents.
 
 ## Setup and running the system
 
@@ -505,7 +513,7 @@ own, see [Training each model](#training-each-model).
 
 The app is Dockerised (`Dockerfile`) because it needs the `tesseract` binary installed alongside
 the Python/torch stack, and `render.yaml` describes it as a Render **Blueprint**: an always-on web
-service with a 1GB persistent disk mounted at `/data`, so the SQLite DB, uploaded-document hashes,
+service with a 1GB persistent disk mounted at `/data`, so the SQLite DB, uploaded documents,
 heatmaps, and the ledger survive restarts and redeploys — not just the container's own filesystem.
 
 This needs a paid plan: Render's **free tier has no persistent-disk support and spins the service
@@ -558,7 +566,7 @@ python3 -m scripts.eval_decisions
 python3 -m unittest discover -s tests -t .
 ```
 
-After a new signature model, register every reference signature again.
+After a new signature model, register every reference signature again. The same applies once after the update that made references private to the account: references stored before it match no account. New passwords need at least 8 characters.
 
 Synthetic pages only, no dataset needed:
 
@@ -802,8 +810,12 @@ audit-log listing, ledger anchoring, and ledger-tampering detection.
 `tests/` automates this: `python3 -m unittest discover -s tests -t .` starts the real server on
 127.0.0.1 with a throwaway data directory and checks login and password storage, who may read which
 route, upload boundaries (byte-exact size limit, truncated and corrupt files, invalid `doc_type`),
-batch isolation, one complete invoice verification and the ledger check, and runs all six
+batch isolation, one complete invoice verification, the retention period and the ledger check (an edited score,
+label or block is found), and runs all six
 self-checks. GitHub Actions runs the same command on every push (`.github/workflows/tests.yml`).
+
+`python3 -m scripts.report_cases` reruns the 16 test cases of the Phase-1 report on the demo documents and
+measures the time per page.
 
 The live testing has
 caught and fixed real bugs along the way, not just the two originally documented here (a SQLite
@@ -845,7 +857,7 @@ missing are Indian signatures and real photographs of actually tampered physical
   scoring — all implemented, trained, tested, and wired through a working, authenticated REST API
   with SQLite persistence and an append-only audit log.
 - **Phase 2**: an anomaly-detection worker (for forgery types outside the other models' training
-  distribution) and a hash-chain ledger anchoring every verification's document hash — both
+  distribution) and a hash-chain ledger anchoring every verification — both
   implemented behind the same replaceable-detector interface as Phase 1, with no changes required
   to the orchestrator's existing detector-calling pattern beyond adding the new calls.
 - **Frontend**: a real React + Vite + TypeScript + Tailwind single-page app (`web/`) with seven

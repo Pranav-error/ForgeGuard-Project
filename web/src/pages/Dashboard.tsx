@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Analytics as AnalyticsData, type HistoryRow } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { LabelPill } from '../components/ui'
+import { LabelPill, Msg } from '../components/ui'
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -49,24 +49,27 @@ const STEPS = [
 export function Dashboard() {
   const { session } = useAuth()
   const [stats, setStats] = useState<AnalyticsData | null>(null)
+  const [error, setError] = useState(false)
   const [recent, setRecent] = useState<HistoryRow[] | null>(null)
 
   useEffect(() => {
     if (!session) return
-    api.analytics(session).then(setStats).catch(() => setStats(null))
-    api.history(session).then((rows) => setRecent(rows.slice(0, 5))).catch(() => setRecent([]))
+    api.analytics(session).then(setStats).catch(() => setError(true))
+    api.history(session).then((rows) => setRecent(rows.slice(0, 5))).catch(() => setError(true))
   }, [session])
 
   const isNew = stats !== null && stats.total === 0
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Welcome back</h1>
         <p className="text-[13.5px] text-slate-500">
           Signed in as {session?.email} · {session?.role}
         </p>
       </div>
+
+      {error && <div className="mb-4"><Msg kind="err">Could not load your results. Reload the page to try again.</Msg></div>}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <StatTile label="Total verifications" value={stats ? stats.total : '—'} />
@@ -107,13 +110,14 @@ export function Dashboard() {
             </Link>
           )}
         </div>
-        {recent === null && <p className="text-center py-10 text-slate-400 text-sm">Loading…</p>}
+        {recent === null && !error && <p className="text-center py-10 text-slate-400 text-sm">Loading…</p>}
         {recent?.length === 0 && (
           <p className="text-center py-10 text-slate-400 text-[13.5px]">
             Nothing yet — <Link to="/verify" className="text-brand-600 font-semibold no-underline">verify your first document</Link> to see it here.
           </p>
         )}
         {recent && recent.length > 0 && (
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[13px]">
             <thead>
               <tr>
@@ -137,6 +141,7 @@ export function Dashboard() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { cloneElement, isValidElement, useId, type ReactNode } from 'react'
 
 export function Logo({ size = 28, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
   return (
@@ -38,12 +38,13 @@ export function CardHead({ step, title, hint }: { step?: number | '✓'; title: 
 }
 
 export function Field({ label, optional, children }: { label: string; optional?: boolean; children: ReactNode }) {
+  const id = useId()
   return (
     <div className="mb-4">
-      <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+      <label htmlFor={id} className="block text-xs font-semibold text-slate-600 mb-1.5">
         {label} {optional && <span className="font-normal text-slate-400">(optional)</span>}
       </label>
-      {children}
+      {isValidElement<{ id?: string }>(children) ? cloneElement(children, { id }) : children}
     </div>
   )
 }
@@ -95,15 +96,19 @@ export function FilePicker({
   onMultiChange,
   multiple,
   required,
+  disabled,
+  id,
 }: {
   label: string
   onChange?: (f: File | null) => void
   onMultiChange?: (files: File[]) => void
   multiple?: boolean
   required?: boolean
+  disabled?: boolean
+  id?: string
 }) {
   return (
-    <label className="flex items-center gap-2.5 border-[1.5px] border-dashed border-slate-300 rounded-lg px-3.5 py-2.5 text-[13px] text-slate-500 cursor-pointer hover:border-brand-600 hover:bg-brand-50/60">
+    <label className="flex items-center gap-2.5 border-[1.5px] border-dashed border-slate-300 rounded-lg px-3.5 py-2.5 text-[13px] text-slate-500 cursor-pointer hover:border-brand-600 hover:bg-brand-50/60 focus-within:border-brand-600 focus-within:ring-[3px] focus-within:ring-brand-600/30">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
         <polyline points="17 8 12 3 7 8" />
@@ -111,11 +116,13 @@ export function FilePicker({
       </svg>
       <span>{label}</span>
       <input
+        id={id}
         type="file"
+        disabled={disabled}
         accept="image/*"
         multiple={multiple}
         required={required}
-        className="hidden"
+        className="sr-only"
         onChange={(e) => {
           onChange?.(e.target.files?.[0] ?? null)
           onMultiChange?.(Array.from(e.target.files ?? []))
@@ -128,6 +135,7 @@ export function FilePicker({
 export function Msg({ kind, children }: { kind: 'ok' | 'err'; children: ReactNode }) {
   return (
     <p
+      role={kind === 'ok' ? 'status' : 'alert'}
       className={`mt-3 text-[13px] px-3.5 py-2.5 rounded-lg ${
         kind === 'ok' ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-red-700 bg-red-50 border border-red-200'
       }`}
@@ -153,10 +161,10 @@ export function scoreColor(label: string) {
   return (LABEL_STYLES[label] ?? LABEL_STYLES.Failed).text
 }
 
-export function SubScoreCard({ name, value }: { name: string; value: number | null }) {
+export function SubScoreCard({ name, value, failed }: { name: string; value: number | null; failed?: boolean }) {
   const missing = value === null || value === undefined
   const pct = missing ? 0 : Math.max(0, Math.min(100, value))
-  const barColor = missing ? '#cbd5e1' : pct >= 70 ? '#10b981' : pct >= 40 ? '#f59e0b' : '#ef4444'
+  const barColor = missing ? '#cbd5e1' : failed ? '#ef4444' : pct >= 70 ? '#10b981' : pct >= 40 ? '#f59e0b' : '#ef4444'
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
       <div className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">{name}</div>

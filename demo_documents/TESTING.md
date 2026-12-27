@@ -66,8 +66,8 @@ python3 -m api.create_admin you@example.com yourpassword
 ```
 
 Then sign in with that account and open **Admin** from the nav. The integrity check re-derives
-every ledger block's hash and reports whether the chain is unbroken — try editing a block's
-`document_hash` directly in `forgeguard.db` with a raw `UPDATE` statement and re-running it to
+every ledger block's hash, compares every stored result with its block and reports whether the chain is
+unbroken — try editing a block's `document_hash`, or a `final_score` in `verifications`, directly in `forgeguard.db` with a raw `UPDATE` statement and re-running it to
 see it catch the tamper at the exact block (this is exactly
 how it was verified while building the ledger — see the README).
 

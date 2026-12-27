@@ -1,5 +1,5 @@
 """Self-check: python3 -m ledger.test_module"""
-from .chain import GENESIS_HASH, make_block, verify_links
+from .chain import GENESIS_HASH, hash_record, make_block, verify_links
 
 
 def test_single_block_links_to_genesis():
@@ -39,12 +39,24 @@ def test_empty_chain_is_valid():
     assert valid and broken is None
 
 
+def test_record_hash_is_part_of_the_block():
+    record = {"final_score": 43, "label": "Suspicious"}
+    assert hash_record(record) == hash_record({"label": "Suspicious", "final_score": 43})
+    assert hash_record(record) != hash_record({**record, "final_score": 94})
+    b = make_block(0, "doc1", "ver1", "a" * 64, GENESIS_HASH, "t0", hash_record(record))
+    assert verify_links([b]) == (True, None)
+    for changed in (hash_record({**record, "label": "Genuine"}), ""):  # edited, or passed off as an old block
+        b.record_hash = changed
+        assert verify_links([b]) == (False, 0)
+
+
 def main():
     test_single_block_links_to_genesis()
     test_chain_of_blocks_valid()
     test_tampering_a_past_block_breaks_the_chain()
     test_broken_linkage_detected()
     test_empty_chain_is_valid()
+    test_record_hash_is_part_of_the_block()
     print("all demo checks passed")
 
 

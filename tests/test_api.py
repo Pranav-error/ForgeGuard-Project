@@ -145,7 +145,7 @@ class AuthTest(unittest.TestCase):
 class AccessTest(unittest.TestCase):
     PUBLIC = {"/health", "/auth/register", "/auth/login", "/{full_path}",
               "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-    PER_DOCUMENT = ("verification", "heatmap", "report.pdf", "anchor")
+    PER_DOCUMENT = ("verification", "heatmap", "report.pdf", "anchor", "file")
 
     @classmethod
     def setUpClass(cls):
@@ -229,6 +229,19 @@ class UploadTest(unittest.TestCase):
         self.assertIn("label", ok)
         self.assertIn("error", bad)
 
+    def test_files_are_deleted_after_the_retention_period(self):
+        old, new = (upload(self.head, self.page).json()["document_id"] for _ in range(2))
+        day = 86400
+        for document, age in ((old, main.RETENTION_DAYS + 1), (new, main.RETENTION_DAYS - 1)):
+            for path in (main.UPLOADS / document, main.STORAGE / f"{document}.png"):
+                os.utime(path, (time.time() - age * day,) * 2)
+        upload(self.head, self.page)
+        for name in ("file", "heatmap"):
+            self.assertEqual(requests.get(f"{BASE}/documents/{old}/{name}", headers=self.head).status_code, 404)
+            self.assertEqual(requests.get(f"{BASE}/documents/{new}/{name}", headers=self.head).status_code, 200)
+        for name in ("verification", "anchor", "report.pdf"):  # the result outlives the document
+            self.assertEqual(requests.get(f"{BASE}/documents/{old}/{name}", headers=self.head).status_code, 200)
+
 
 class EndToEndTest(unittest.TestCase):
     def test_invoice(self):
@@ -250,7 +263,10 @@ class EndToEndTest(unittest.TestCase):
         stored = requests.get(f"{BASE}/documents/{result['document_id']}/verification", headers=head).json()
         self.assertEqual((stored["final_score"], stored["label"]), (result["score"], result["label"]))
         heatmap = requests.get(BASE + result["heatmap_url"], headers=head)
-        self.assertEqual(Image.open(io.BytesIO(heatmap.content)).size, (256, 256))
+        self.assertEqual(Image.open(io.BytesIO(heatmap.content)).size, (512, 430))  # the page's shape, 500x420
+        original = requests.get(f"{BASE}/documents/{result['document_id']}/file", headers=head)
+        self.assertEqual(original.content, page)
+        self.assertEqual(original.headers["Content-Type"], "application/octet-stream")
         report = requests.get(f"{BASE}/documents/{result['document_id']}/report.pdf", headers=head)
         self.assertTrue(report.content.startswith(b"%PDF"))
         anchor = requests.get(f"{BASE}/documents/{result['document_id']}/anchor", headers=head).json()
@@ -275,6 +291,62 @@ class EndToEndTest(unittest.TestCase):
             conn.commit()
             result = verify()
             self.assertEqual((result["valid"], result["broken_at"]), expected)
+
+
+class LedgerTest(unittest.TestCase):
+    """db.py alone, on a database in memory."""
+
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        self.user = db.add_user(self.conn, "a@example.com", "x")
+
+    def verification(self):
+        document = db.add_document(self.conn, self.user, "identity", "a" * 64)
+        verification = db.add_verification(self.conn, document, {
+            "score": 43, "label": "Suspicious", "reason": "lowest-confidence check: tamper",
+            "sub_scores": {"signature": None, "tamper": 33, "ocr": 100, "anomaly": 0}})
+        return db.add_block(self.conn, document, verification, "a" * 64)
+
+    def check(self):
+        result = db.verify_chain(self.conn)
+        return result["valid"], result["broken_at"]
+
+    def test_an_edited_result_is_found(self):
+        blocks = [self.verification() for _ in range(3)]
+        self.assertEqual(self.check(), (True, None))
+        edits = {"verifications": {"final_score": 94, "label": "Genuine", "reason_text": "", "tamper_sub_score": 100,
+                                   "signature_sub_score": 90, "created_at": "2026-01-01"},
+                 "documents": {"doc_type": "invoice", "sha256_hash": "b" * 64, "uploaded_by": "x"}}
+        for table, columns in edits.items():
+            row_id = blocks[1]["verification_id" if table == "verifications" else "document_id"]
+            for column, value in columns.items():
+                with self.subTest(column):
+                    old = self.conn.execute(f"SELECT {column} FROM {table} WHERE id = ?", (row_id,)).fetchone()[0]
+                    self.conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (value, row_id))
+                    self.assertEqual(self.check(), (False, 1))
+                    self.conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (old, row_id))
+                    self.assertEqual(self.check(), (True, None))
+
+    def test_a_deleted_result_or_block_is_found(self):
+        blocks = [self.verification() for _ in range(3)]
+        self.conn.execute("DELETE FROM ledger_blocks WHERE block_index = 2")
+        self.assertEqual(self.check(), (False, 2))
+        self.conn.execute("DELETE FROM verifications WHERE id = ?", (blocks[0]["verification_id"],))
+        self.assertEqual(self.check(), (False, 0))
+
+    def test_a_database_from_before_the_record_hash_stays_valid(self):
+        path = os.path.join(_tmp.name, "old.db")
+        with db.session(path) as conn:
+            self.conn, self.user = conn, db.add_user(conn, "a@example.com", "x")
+            with mock.patch.object(db, "_record_hash", return_value=""):
+                self.verification()
+            conn.execute("ALTER TABLE ledger_blocks DROP COLUMN record_hash")
+        with db.session(path) as conn:
+            self.conn = conn
+            self.assertEqual(self.check(), (True, None))
+            self.verification()
+            self.assertEqual(self.check(), (True, None))
 
 
 if __name__ == "__main__":

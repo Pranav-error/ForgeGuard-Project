@@ -41,6 +41,9 @@ export function Verify() {
 
   const [batchFiles, setBatchFiles] = useState<File[]>([])
   const [batchDocType, setBatchDocType] = useState('identity')
+  const [batchSignerId, setBatchSignerId] = useState('')
+  const [reportError, setReportError] = useState<string | null>(null)
+  const [batchError, setBatchError] = useState<string | null>(null)
   const [batchLoading, setBatchLoading] = useState(false)
   const [batchResults, setBatchResults] = useState<BatchResultRow[] | null>(null)
 
@@ -51,6 +54,8 @@ export function Verify() {
     setSigMsg(null)
     try {
       const data = await api.registerSignature(session, signerId, sigFile)
+      setVerifySignerId(data.signer_id)
+      setBatchSignerId(data.signer_id)
       setSigMsg({ kind: 'ok', text: `Reference signature registered for "${data.signer_id}".` })
     } catch (err) {
       setSigMsg({ kind: 'err', text: err instanceof ApiError ? err.message : 'Failed to register signature' })
@@ -59,15 +64,25 @@ export function Verify() {
     }
   }
 
+  /** A verdict on screen must belong to the file and settings on screen. */
+  function clearResult() {
+    setResult(null)
+    setHeatmapSrc(null)
+    setVerifyError(null)
+    setReportError(null)
+  }
+
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault()
     if (!session || !docFile) return
     setVerifyLoading(true)
-    setVerifyError(null)
+    clearResult()
     try {
       const data = await api.verifyDocument(session, docFile, docType, verifySignerId)
       setResult(data)
-      setHeatmapSrc(data.heatmap_url ? await api.fetchHeatmap(session, data.heatmap_url) : null)
+      if (data.heatmap_url) {
+        await api.fetchHeatmap(session, data.heatmap_url).then(setHeatmapSrc, () => setVerifyError('Could not load the heatmap'))
+      }
     } catch (err) {
       setVerifyError(err instanceof ApiError ? err.message : 'Verification failed')
     } finally {
@@ -78,10 +93,11 @@ export function Verify() {
   async function handleDownloadReport() {
     if (!session || !result) return
     setReportLoading(true)
+    setReportError(null)
     try {
       await api.downloadReport(session, result.document_id)
-    } catch {
-      // non-critical; the result panel itself already succeeded
+    } catch (err) {
+      setReportError(err instanceof ApiError ? err.message : 'Could not download the report')
     } finally {
       setReportLoading(false)
     }
@@ -92,15 +108,18 @@ export function Verify() {
     if (!session || batchFiles.length === 0) return
     setBatchLoading(true)
     setBatchResults(null)
+    setBatchError(null)
     try {
-      setBatchResults(await api.verifyBatch(session, batchFiles, batchDocType, ''))
+      setBatchResults(await api.verifyBatch(session, batchFiles, batchDocType, batchSignerId))
+    } catch (err) {
+      setBatchError(err instanceof ApiError ? err.message : 'Batch verification failed')
     } finally {
       setBatchLoading(false)
     }
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-8 py-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Verify a document</h1>
         <p className="text-[13.5px] text-slate-500">Register a reference signature, then upload a document to run the full pipeline.</p>
@@ -130,7 +149,7 @@ export function Verify() {
               <div className="flex gap-3.5 max-sm:flex-col">
                 <div className="flex-1 min-w-0">
                   <Field label="Document type">
-                    <select className={inputClass} value={docType} onChange={(e) => setDocType(e.target.value)}>
+                    <select className={inputClass} value={docType} disabled={verifyLoading} onChange={(e) => { setDocType(e.target.value); clearResult() }}>
                       {DOC_TYPES.map((d) => (
                         <option key={d.value} value={d.value}>
                           {d.label}
@@ -141,12 +160,12 @@ export function Verify() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <Field label="Signer ID" optional>
-                    <input className={inputClass} placeholder="e.g. jane_doe" value={verifySignerId} onChange={(e) => setVerifySignerId(e.target.value)} />
+                    <input className={inputClass} placeholder="e.g. jane_doe" value={verifySignerId} disabled={verifyLoading} onChange={(e) => { setVerifySignerId(e.target.value); clearResult() }} />
                   </Field>
                 </div>
               </div>
               <Field label="Document image">
-                <FilePicker label={docFile?.name ?? 'Choose an image…'} onChange={setDocFile} required />
+                <FilePicker label={docFile?.name ?? 'Choose an image…'} onChange={(f) => { setDocFile(f); clearResult() }} disabled={verifyLoading} required />
               </Field>
               <PrimaryButton type="submit" loading={verifyLoading} loadingText="Verifying…" disabled={!docFile}>
                 Verify document
@@ -159,7 +178,7 @@ export function Verify() {
             <CardHead step={3} title="Batch verify multiple documents" hint="optional" />
             <form onSubmit={handleBatchVerify}>
               <Field label="Document type">
-                <select className={inputClass} value={batchDocType} onChange={(e) => setBatchDocType(e.target.value)}>
+                <select className={inputClass} value={batchDocType} disabled={batchLoading} onChange={(e) => { setBatchDocType(e.target.value); setBatchResults(null) }}>
                   {DOC_TYPES.map((d) => (
                     <option key={d.value} value={d.value}>
                       {d.label}
@@ -167,24 +186,31 @@ export function Verify() {
                   ))}
                 </select>
               </Field>
+              <Field label="Signer ID" optional>
+                <input className={inputClass} placeholder="e.g. jane_doe" value={batchSignerId} disabled={batchLoading} onChange={(e) => { setBatchSignerId(e.target.value); setBatchResults(null) }} />
+              </Field>
+              <p className="text-[12px] text-slate-400 -mt-2 mb-4">Without a signer ID no document can come out as Genuine.</p>
               <Field label="Document images">
                 <FilePicker
                   label={batchFiles.length > 0 ? `${batchFiles.length} file(s) selected` : 'Choose multiple images…'}
                   multiple
-                  onMultiChange={setBatchFiles}
+                  onMultiChange={(f) => { setBatchFiles(f); setBatchResults(null); setBatchError(null) }}
+                  disabled={batchLoading}
                 />
               </Field>
               <PrimaryButton type="submit" loading={batchLoading} loadingText={`Verifying ${batchFiles.length}…`} disabled={batchFiles.length === 0}>
                 Verify batch
               </PrimaryButton>
             </form>
+            {batchError && <Msg kind="err">{batchError}</Msg>}
 
             {batchResults && (
+              <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13px] mt-5">
                 <thead>
                   <tr>
                     {['File', 'Score', 'Label', 'Reason'].map((h) => (
-                      <th key={h} className="text-left text-[11px] font-bold text-slate-400 uppercase tracking-wide pb-2.5 border-b border-slate-200">
+                      <th key={h} className="pr-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wide pb-2.5 border-b border-slate-200">
                         {h}
                       </th>
                     ))}
@@ -193,22 +219,23 @@ export function Verify() {
                 <tbody>
                   {batchResults.map((r, i) => (
                     <tr key={i}>
-                      <td className="py-2.5 border-b border-slate-100">{r.filename}</td>
+                      <td className="pr-3 py-2.5 border-b border-slate-100">{r.filename}</td>
                       {r.error ? (
                         <td colSpan={3} className="py-2.5 border-b border-slate-100 text-red-600">
                           {r.error}
                         </td>
                       ) : (
                         <>
-                          <td className="py-2.5 border-b border-slate-100 font-semibold">{r.score ?? '—'}</td>
-                          <td className="py-2.5 border-b border-slate-100">{r.label && <LabelPill label={r.label} />}</td>
-                          <td className="py-2.5 border-b border-slate-100 text-slate-500 text-[12px]">{r.reason}</td>
+                          <td className="pr-3 py-2.5 border-b border-slate-100 font-semibold">{r.score ?? '—'}</td>
+                          <td className="pr-3 py-2.5 border-b border-slate-100">{r.label && <LabelPill label={r.label} />}</td>
+                          <td className="pr-3 py-2.5 border-b border-slate-100 text-slate-500 text-[12px]">{r.reason}</td>
                         </>
                       )}
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </Card>
         </div>
@@ -222,6 +249,7 @@ export function Verify() {
                   Download report
                 </GhostButton>
               </div>
+              {reportError && <div className="mb-4"><Msg kind="err">{reportError}</Msg></div>}
               <div className="flex items-baseline gap-3 mb-4.5">
                 <LabelPill label={result.label} />
                 <span className={`text-[32px] font-extrabold tracking-tight ${scoreColor(result.label)}`}>{result.score ?? '—'}</span>
@@ -230,8 +258,8 @@ export function Verify() {
 
               <p className="text-[13.5px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 mb-5.5">{result.reason}</p>
 
-              <div className="grid grid-cols-2 gap-3 mb-5.5">
-                <SubScoreCard name="Signature" value={result.sub_scores.signature} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5.5">
+                <SubScoreCard name="Signature" value={result.sub_scores.signature} failed={/failed check:[^;]*signature/.test(result.reason)} />
                 <SubScoreCard name="Tamper" value={result.sub_scores.tamper} />
                 <SubScoreCard name="OCR" value={result.sub_scores.ocr} />
                 <SubScoreCard name="Anomaly" value={result.sub_scores.anomaly} />
@@ -240,7 +268,7 @@ export function Verify() {
               {heatmapSrc && (
                 <div className="mb-4">
                   <p className="text-[11.5px] font-semibold text-slate-400 mb-2">Tamper heatmap overlay</p>
-                  <img src={heatmapSrc} className="w-full rounded-xl border border-slate-200" />
+                  <img src={heatmapSrc} alt={`The document with ${result.tamper_regions?.length ?? 0} suspected region(s) marked`} className="w-full rounded-xl border border-slate-200" />
                 </div>
               )}
 
@@ -259,7 +287,7 @@ export function Verify() {
               <h3 className="text-[13.5px] font-bold text-slate-700 mb-1.5">Your result will appear here</h3>
               <p className="text-[12.5px] text-slate-400 leading-relaxed">
                 Upload a document on the left. You'll get a 0–100 score, a plain-language reason,
-                per-check sub-scores, and a tamper heatmap — right in this panel.
+                per-check sub-scores, and a tamper heatmap, as far as each check could run.
               </p>
             </div>
           )}

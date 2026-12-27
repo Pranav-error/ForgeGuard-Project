@@ -9,6 +9,8 @@ checkpoint.pt
 !/anomaly_checkpoint.pt
 *.db
 storage/heatmaps/*.png
+# uploaded documents are private
+storage/documents/
 # third-party real-dataset images (SIDTD/MIDV-2020) -- not ours to redistribute, re-fetch with
 # scripts/fetch_sidtd.py (see tamper_localisation/README_REAL_DATA.md)
 /data/sidtd/
