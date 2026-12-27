@@ -60,7 +60,7 @@ export function Dashboard() {
   const isNew = stats !== null && stats.total === 0
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Welcome back</h1>
         <p className="text-[13.5px] text-slate-500">
@@ -114,6 +114,7 @@ export function Dashboard() {
           </p>
         )}
         {recent && recent.length > 0 && (
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[13px]">
             <thead>
               <tr>
@@ -137,6 +138,7 @@ export function Dashboard() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

@@ -35,8 +35,9 @@ def extract_amounts(text: str) -> dict:
     for label in ("total", "net", "tax"):
         # "Total", "Total Amount Payable", "Total (INR)", "GST @ 18%", "Tax (18%)"
         word = "(?:tax|gst)" if label == "tax" else label
-        m = re.search(rf"\b{word}(?:[ \t]+(?:amount|due|payable))*(?:[ \t]*@[ \t]*[\d.]+[ \t]*%|[ \t]*\([^)\n]*\))?"
-                      rf"\s*[:\-]?\s*(?:\$|₹|rs\.?|inr)?\s*([\d,]+\.\d{{2}})", text, re.IGNORECASE)
+        m = re.search(rf"\b{word}(?:[ \t]+(?:amount|due|payable))*(?:[ \t]*@[ \t]*[\d.]+[ \t]*%|[ \t]*\([^)\n]{{0,20}}\))?"
+                      # every \s* follows something required: two in a row take cubic time on a run of spaces
+                      rf"(?:\s*[:\-])?(?:\s*(?:\$|₹|rs\.?|inr))?\s*([\d,]{{1,20}}\.\d{{2}})", text, re.IGNORECASE)
         if m:
             out[label] = m.group(1).replace(",", "")
     return out

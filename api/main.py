@@ -305,9 +305,10 @@ def verify_ledger(conn: sqlite3.Connection = Depends(get_db, scope="function"), 
 # - every other path (/, /dashboard, /verify on a hard refresh, ...) gets the SPA shell;
 #   StaticFiles(html=True) alone only does this for "/" itself, not for client-side routes
 #   that don't correspond to a real file (confirmed live: GET /dashboard 404'd without this).
-# check_dir=False: without a frontend build (local dev against `npm run dev`, tests, CI) the
-# API still has to start; the default raises at import.
-app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets"), check_dir=False), name="assets")
+# Without a frontend build (local dev against `npm run dev`, tests, CI) there is nothing to
+# mount; /assets/* then ends in the 404 below.
+if (STATIC_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
 
 
 @app.get("/{full_path:path}")

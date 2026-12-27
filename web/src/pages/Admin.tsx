@@ -29,7 +29,7 @@ export function Admin() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Admin</h1>
         <p className="text-[13.5px] text-slate-500">Audit trail and ledger integrity.</p>
@@ -62,6 +62,7 @@ export function Admin() {
         {logs === null && <p className="text-center py-8 text-slate-400 text-sm">Loading…</p>}
         {logs?.length === 0 && <p className="text-center py-8 text-slate-400 text-[13.5px]">Nothing logged yet.</p>}
         {logs && logs.length > 0 && (
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
@@ -82,6 +83,7 @@ export function Admin() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

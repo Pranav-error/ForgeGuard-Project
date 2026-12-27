@@ -10,6 +10,7 @@ import io
 from fastapi import HTTPException, UploadFile
 from PIL import Image
 
+MAX_PIXELS = 40_000_000  # A4 at 600 dpi is 35 million; a few kilobytes can claim far more
 ALLOWED_DOC_TYPES = {"identity", "certificate", "invoice", "legal"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10MB -- generous for a scanned page, not for abuse
 
@@ -30,6 +31,8 @@ async def load_image(upload: UploadFile) -> Image.Image:
         raise HTTPException(400, "empty file")
     try:
         img = Image.open(io.BytesIO(data))
+        if img.width * img.height > MAX_PIXELS:  # from the header, before any pixel is decoded
+            raise HTTPException(413, f"page too large (max {MAX_PIXELS // 1_000_000} megapixels)")
         return img.convert("RGB")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         # OSError also covers UnidentifiedImageError: the header isn't a format PIL recognises.

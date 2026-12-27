@@ -41,6 +41,7 @@ export function Verify() {
 
   const [batchFiles, setBatchFiles] = useState<File[]>([])
   const [batchDocType, setBatchDocType] = useState('identity')
+  const [batchError, setBatchError] = useState<string | null>(null)
   const [batchLoading, setBatchLoading] = useState(false)
   const [batchResults, setBatchResults] = useState<BatchResultRow[] | null>(null)
 
@@ -92,15 +93,18 @@ export function Verify() {
     if (!session || batchFiles.length === 0) return
     setBatchLoading(true)
     setBatchResults(null)
+    setBatchError(null)
     try {
       setBatchResults(await api.verifyBatch(session, batchFiles, batchDocType, ''))
+    } catch (err) {
+      setBatchError(err instanceof ApiError ? err.message : 'Batch verification failed')
     } finally {
       setBatchLoading(false)
     }
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-8 py-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-8 py-10">
       <div className="mb-8">
         <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">Verify a document</h1>
         <p className="text-[13.5px] text-slate-500">Register a reference signature, then upload a document to run the full pipeline.</p>
@@ -178,8 +182,10 @@ export function Verify() {
                 Verify batch
               </PrimaryButton>
             </form>
+            {batchError && <Msg kind="err">{batchError}</Msg>}
 
             {batchResults && (
+              <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13px] mt-5">
                 <thead>
                   <tr>
@@ -209,6 +215,7 @@ export function Verify() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </Card>
         </div>
@@ -230,7 +237,7 @@ export function Verify() {
 
               <p className="text-[13.5px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 mb-5.5">{result.reason}</p>
 
-              <div className="grid grid-cols-2 gap-3 mb-5.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5.5">
                 <SubScoreCard name="Signature" value={result.sub_scores.signature} />
                 <SubScoreCard name="Tamper" value={result.sub_scores.tamper} />
                 <SubScoreCard name="OCR" value={result.sub_scores.ocr} />

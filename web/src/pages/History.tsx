@@ -37,7 +37,7 @@ export function History() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10">
       <div className="flex items-end justify-between mb-6 flex-wrap gap-3">
         <div>
           <h1 className="font-display text-[28px] font-semibold tracking-tight mb-1.5">History</h1>
@@ -67,6 +67,7 @@ export function History() {
           <p className="text-center py-12 text-slate-400 text-[13.5px]">No "{filter}" results.</p>
         )}
         {filtered && filtered.length > 0 && (
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[13px]">
             <thead>
               <tr>
@@ -98,7 +99,7 @@ export function History() {
                         <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-[13px] text-slate-600 mb-2">
                           {r.reason_text}
                         </div>
-                        <div className="grid grid-cols-4 gap-2 text-[12px] text-slate-500 mb-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px] text-slate-500 mb-3">
                           <div>Signature: {r.signature_sub_score ?? 'N/A'}</div>
                           <div>Tamper: {r.tamper_sub_score ?? 'N/A'}</div>
                           <div>OCR: {r.ocr_sub_score ?? 'N/A'}</div>
@@ -122,6 +123,7 @@ export function History() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>
