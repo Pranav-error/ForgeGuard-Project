@@ -47,7 +47,7 @@ export function Sidebar() {
         + New verification
       </Link>
 
-      <nav className="flex md:block md:flex-1 overflow-x-auto px-3 py-2 md:py-5 md:space-y-0.5">
+      <nav className="flex flex-wrap md:block md:flex-1 px-3 py-2 md:py-5 md:space-y-0.5">
         {links.map((l) => {
           const active = location.pathname === l.to
           return (

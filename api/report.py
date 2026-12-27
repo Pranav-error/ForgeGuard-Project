@@ -90,7 +90,7 @@ def build_report_pdf(document: dict, verification: dict, heatmap_path: str | Non
         # bordered: most of a genuine page is unflagged (plain white), which otherwise makes
         # the embedded image look cut off or broken against the report's own white background
         # -- confirmed live on a near-blank test page, where only ~0.5% of pixels were non-white.
-        framed = Table([[Image(heatmap_path, width=3.1 * inch, height=3.1 * inch)]], colWidths=[3.2 * inch])
+        framed = Table([[Image(heatmap_path, width=3.1 * inch, height=3.1 * inch, kind="proportional")]], colWidths=[3.2 * inch])
         framed.setStyle(TableStyle([
             ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),

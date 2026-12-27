@@ -161,7 +161,7 @@ def add_document(conn: sqlite3.Connection, uploaded_by: str, doc_type: str, sha2
     return row_id
 
 
-def list_verifications_for_user(conn: sqlite3.Connection, user_id: str, limit: int = 50):
+def list_verifications_for_user(conn: sqlite3.Connection, user_id: str, limit: int = -1):  # -1: all
     rows = conn.execute(
         """SELECT v.*, d.doc_type, d.uploaded_at FROM verifications v
            JOIN documents d ON d.id = v.document_id
@@ -267,7 +267,7 @@ def analytics_for_user(conn: sqlite3.Connection, user_id: str, days: int = 14) -
     series for the last `days` days. Computed in Python over a small per-user row set rather
     than SQL aggregates -- simplest thing that works at this scale (NFR-1 budget is per-request
     latency, not report generation)."""
-    rows = list_verifications_for_user(conn, user_id, limit=1000)
+    rows = list_verifications_for_user(conn, user_id)
 
     by_label: dict[str, int] = {}
     scores = []

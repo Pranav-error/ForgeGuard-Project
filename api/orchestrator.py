@@ -76,6 +76,10 @@ class Orchestrator:
         anomaly_out = self._run_anomaly(image)
 
         fused = fuse_score(signature_out, tamper_out, ocr_out, anomaly_out)
+        why = {"no_references": "you have no reference signature for this signer",
+               "not_found": "no signature found on the page"}.get((signature_out or {}).get("decision"))
+        if why:
+            fused["reason"] += f"; {why}"
 
         verification_id = db.add_verification(conn, document_id, fused)
         db.add_audit(conn, "verify", verification_id, {"doc_type": doc_type, "signer_id": signer_id})

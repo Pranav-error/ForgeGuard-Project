@@ -35,4 +35,6 @@ def overlay_heatmap(page: Image.Image, heatmap_hw: np.ndarray, regions: list[dic
             draw.rectangle([x, y, x + w, y + h], outline=BOX_COLOR, width=2)
             draw.text((x + 2, max(y - 12, 0)), str(i), fill=BOX_COLOR)
 
-    return out
+    width, height = page.size  # the models work on a square; the reader gets the page's own shape
+    scale = 2 * size / max(width, height)
+    return out.resize((max(round(width * scale), 1), max(round(height * scale), 1)))

@@ -160,4 +160,25 @@ class Records(unittest.TestCase):
         import numpy as np
         page = Image.new("RGB", (100, 80), "white")
         for heat in (np.zeros((256, 256), np.float32), np.ones((256, 256), np.float32)):
-            self.assertEqual(overlay_heatmap(page, heat, []).size, (256, 256))
+            self.assertEqual(overlay_heatmap(page, heat, []).size, (512, 410))
+
+
+class Explained(unittest.TestCase):
+    def test_the_reason_says_why_there_is_no_signature_score(self):
+        head = t.headers("why@example.com")
+        self.assertIn("no reference signature", t.upload(head, scribble(), "legal", signer_id="x").json()["reason"])
+        post("/signatures", head, data={"signer_id": "x"}, files={"image": ("s.png", scribble())})
+        self.assertIn("no signature found", t.upload(head, image(), "legal", signer_id="x").json()["reason"])
+
+    def test_history_and_analytics_show_everything(self):
+        head = t.headers("many@example.com")
+        with db.session(main.DB_PATH) as conn:
+            user = db.get_user_by_email(conn, "many@example.com")["id"]
+            for i in range(1100):
+                doc = db.add_document(conn, user, "legal", str(i))
+                db.add_verification(conn, doc, {"sub_scores": {}, "score": 50, "label": "Suspicious", "reason": ""})
+        self.assertEqual(len(get("/verifications", head).json()), 1100)
+        self.assertEqual(get("/analytics/summary", head).json()["total"], 1100)
+        with contextlib.closing(sqlite3.connect(main.DB_PATH)) as conn:  # they have no ledger blocks
+            conn.execute("DELETE FROM verifications WHERE document_id IN (SELECT id FROM documents WHERE uploaded_by = ?)", (user,))
+            conn.commit()

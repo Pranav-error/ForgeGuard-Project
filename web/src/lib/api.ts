@@ -67,8 +67,17 @@ function authHeaders(session: AuthSession | null): HeadersInit {
   return session ? { Authorization: `Bearer ${session.token}` } : {}
 }
 
+/** 401 on anything but the login form means the stored session is dead: forget it. */
+function checkSession(res: Response) {
+  if (res.status === 401 && !res.url.endsWith('/auth/login')) {
+    sessionStorage.removeItem('forgeguard_auth')
+    window.location.assign('/login')
+  }
+}
+
 async function unwrap<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}))
+  checkSession(res)
   if (!res.ok) throw new ApiError(data.detail || `Request failed (${res.status})`)
   return data as T
 }
@@ -109,6 +118,7 @@ export const api = {
 
   async fetchHeatmap(session: AuthSession, url: string) {
     const res = await fetch(url, { headers: authHeaders(session) })
+    checkSession(res)
     if (!res.ok) throw new ApiError('Could not load heatmap')
     return URL.createObjectURL(await res.blob())
   },
@@ -145,6 +155,7 @@ export const api = {
    * browser download via a throwaway object URL + anchor click. */
   async downloadReport(session: AuthSession, documentId: string) {
     const res = await fetch(`/documents/${documentId}/report.pdf`, { headers: authHeaders(session) })
+    checkSession(res)
     if (!res.ok) throw new ApiError('Could not generate report')
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)

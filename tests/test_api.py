@@ -263,7 +263,7 @@ class EndToEndTest(unittest.TestCase):
         stored = requests.get(f"{BASE}/documents/{result['document_id']}/verification", headers=head).json()
         self.assertEqual((stored["final_score"], stored["label"]), (result["score"], result["label"]))
         heatmap = requests.get(BASE + result["heatmap_url"], headers=head)
-        self.assertEqual(Image.open(io.BytesIO(heatmap.content)).size, (256, 256))
+        self.assertEqual(Image.open(io.BytesIO(heatmap.content)).size, (512, 430))  # the page's shape, 500x420
         original = requests.get(f"{BASE}/documents/{result['document_id']}/file", headers=head)
         self.assertEqual(original.content, page)
         self.assertEqual(original.headers["Content-Type"], "application/octet-stream")

@@ -64,8 +64,9 @@ export function Login() {
 
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Email</label>
+            <label htmlFor="email" className="block text-xs font-semibold text-slate-600 mb-1.5">Email</label>
             <input
+              id="email"
               type="email"
               required
               className={inputClass}
@@ -75,8 +76,9 @@ export function Login() {
             />
           </div>
           <div className="mb-4">
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Password</label>
+            <label htmlFor="password" className="block text-xs font-semibold text-slate-600 mb-1.5">Password</label>
             <input
+              id="password"
               type="password"
               required
               minLength={mode === 'login' ? undefined : 8}
