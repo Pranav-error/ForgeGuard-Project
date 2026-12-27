@@ -8,6 +8,7 @@ before that have a bare SHA-256 hex digest: verify_password still accepts it, an
 # end to end; add expiry and logout before this is internet-facing.
 """
 import hashlib
+import re
 import secrets
 import sqlite3
 
@@ -22,6 +23,15 @@ MIN_PASSWORD = 8  # for new accounts; older shorter passwords still log in
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> str:
     return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32).hex()
+
+
+def normalise_email(email: str) -> str:
+    """One account per address, however it is typed."""
+    return email.strip().lower()
+
+
+def is_email(email: str) -> bool:
+    return re.fullmatch(r"[^@\s]+@[^@\s]+", email) is not None
 
 
 def hash_password(password: str) -> str:

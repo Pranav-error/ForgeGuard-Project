@@ -33,7 +33,10 @@ def find_date(text: str) -> str | None:
 def extract_amounts(text: str) -> dict:
     out = {}
     for label in ("total", "net", "tax"):
-        m = re.search(rf"\b{label}\s*[:\-]?\s*(?:\$|₹|rs\.?|inr)?\s*([\d,]+\.\d{{2}})", text, re.IGNORECASE)
+        # "Total", "Total Amount Payable", "Total (INR)", "GST @ 18%", "Tax (18%)"
+        word = "(?:tax|gst)" if label == "tax" else label
+        m = re.search(rf"\b{word}(?:[ \t]+(?:amount|due|payable))*(?:[ \t]*@[ \t]*[\d.]+[ \t]*%|[ \t]*\([^)\n]*\))?"
+                      rf"\s*[:\-]?\s*(?:\$|₹|rs\.?|inr)?\s*([\d,]+\.\d{{2}})", text, re.IGNORECASE)
         if m:
             out[label] = m.group(1).replace(",", "")
     return out

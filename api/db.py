@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 
+MAX_REFERENCES = 5  # per account and signer
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -110,7 +113,7 @@ def add_user(conn: sqlite3.Connection, email: str, password_hash: str, role: str
 
 
 def get_user_by_email(conn: sqlite3.Connection, email: str):
-    row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    row = conn.execute("SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email.strip(),)).fetchone()
     return dict(row) if row else None
 
 
@@ -132,6 +135,11 @@ def add_signature(conn: sqlite3.Connection, owner_id: str, signer_id: str, embed
     conn.execute(
         "INSERT INTO signatures (id, owner_id, signer_id, embedding, created_at) VALUES (?, ?, ?, ?, ?)",
         (row_id, owner_id, signer_id, json.dumps(embedding.tolist()), _now()),
+    )
+    conn.execute(  # keep the newest MAX_REFERENCES, so registering again after a model change always works
+        """DELETE FROM signatures WHERE owner_id = ? AND signer_id = ? AND id NOT IN (
+               SELECT id FROM signatures WHERE owner_id = ? AND signer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)""",
+        (owner_id, signer_id, owner_id, signer_id, MAX_REFERENCES),
     )
     return row_id
 

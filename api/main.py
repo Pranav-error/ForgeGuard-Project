@@ -113,6 +113,9 @@ def health():
 
 @app.post("/auth/register")
 def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+    email = auth.normalise_email(email)
+    if not auth.is_email(email):
+        raise HTTPException(400, "not an email address")
     if len(password) < auth.MIN_PASSWORD:
         raise HTTPException(400, f"password must be at least {auth.MIN_PASSWORD} characters")
     if db.get_user_by_email(conn, email):
@@ -145,6 +148,9 @@ async def register_signature(
     conn: sqlite3.Connection = Depends(get_db, scope="function"),
     user: dict = Depends(current_user),
 ):
+    signer_id = signer_id.strip()
+    if not signer_id:
+        raise HTTPException(400, "signer_id is empty")
     if image is None:
         raise HTTPException(400, "image file required")
     crop = await load_image(image)
@@ -155,6 +161,7 @@ async def register_signature(
 
 async def _verify_one(conn: sqlite3.Connection, user: dict, file: UploadFile, doc_type: str, signer_id: str | None) -> dict:
     """Shared by /documents and /documents/batch -- same pipeline call, same file handling."""
+    signer_id = signer_id.strip() if signer_id else None
     page = await load_image(file)
     await file.seek(0)
     data = await file.read()
