@@ -42,11 +42,11 @@ class Orchestrator:
             logger.exception("tamper localisation failed; degrading to missing evidence")
             return None
 
-    def _run_signature(self, image: Image.Image, conn, signer_id: str | None) -> dict | None:
+    def _run_signature(self, image: Image.Image, conn, owner_id: str, signer_id: str | None) -> dict | None:
         if not signer_id:
             return None
         try:
-            refs = db.get_references(conn, signer_id)
+            refs = db.get_references(conn, owner_id, signer_id)
             return self.signature.verify(image, refs)
         except Exception:
             logger.exception("signature verification failed; degrading to missing evidence")
@@ -71,7 +71,7 @@ class Orchestrator:
         document_id = db.add_document(conn, uploaded_by, doc_type, doc_hash)
 
         tamper_out = self._run_tamper(image)
-        signature_out = self._run_signature(image, conn, signer_id)
+        signature_out = self._run_signature(image, conn, uploaded_by, signer_id)
         ocr_out = self._run_ocr(image, doc_type)
         anomaly_out = self._run_anomaly(image)
 

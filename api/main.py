@@ -113,6 +113,8 @@ def health():
 
 @app.post("/auth/register")
 def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+    if len(password) < auth.MIN_PASSWORD:
+        raise HTTPException(400, f"password must be at least {auth.MIN_PASSWORD} characters")
     if db.get_user_by_email(conn, email):
         raise HTTPException(409, "email already registered")
     try:
@@ -147,7 +149,7 @@ async def register_signature(
         raise HTTPException(400, "image file required")
     crop = await load_image(image)
     embedding = orchestrator.signature.embed(crop)
-    row_id = db.add_signature(conn, signer_id, embedding)
+    row_id = db.add_signature(conn, user["id"], signer_id, embedding)
     return {"id": row_id, "signer_id": signer_id}
 
 

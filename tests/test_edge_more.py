@@ -1,16 +1,17 @@
 """More edge cases: accounts, signatures, access between users, ledger tampering, reports, retention."""
+import contextlib
 import io
 import os
 import sqlite3
+import tempfile
 import time
 import unittest
 
 import requests
 from PIL import Image, ImageDraw
 
-from api import auth, main
 from . import test_api as t  # first: it sets the data directory
-from api import auth, main
+from api import auth, db, main
 from api.validation import MAX_UPLOAD_BYTES
 from ledger import GENESIS_HASH, make_block, verify_links
 
@@ -45,6 +46,11 @@ class Accounts(unittest.TestCase):
     def test_sql_in_the_email_is_only_text(self):
         data = {"email": "x' OR '1'='1", "password": "whatever-long"}
         self.assertEqual(post("/auth/login", data=data).status_code, 401)
+
+    def test_password_length(self):
+        for password, code in (("1234567", 400), ("12345678", 200)):
+            data = {"email": f"len{len(password)}@example.com", "password": password}
+            self.assertEqual(post("/auth/register", data=data).status_code, code)
 
     def test_empty_fields(self):
         for data in ({}, {"email": "e@example.com"}, {"password": "x"}, {"email": "", "password": ""}):
@@ -90,6 +96,25 @@ class Signatures(unittest.TestCase):
         same = t.upload(head, scribble(), "legal", **{"signer_id": data["signer_id"]}).json()
         self.assertIsNotNone(same["sub_scores"]["signature"])
         self.assertIn(same["sub_scores"]["signature"], range(101))
+
+    def test_another_account_cannot_supply_the_reference(self):
+        owner, forger = t.headers("sig@example.com"), t.headers("forger@example.com")
+        data = {"signer_id": "principal"}
+        post("/signatures", forger, data=data, files={"image": ("s.png", scribble(1))})
+        got = t.upload(owner, scribble(1), "legal", signer_id="principal").json()
+        self.assertIsNone(got["sub_scores"]["signature"])
+        post("/signatures", owner, data=data, files={"image": ("s.png", scribble())})
+        self.assertIsNotNone(t.upload(owner, scribble(), "legal", signer_id="principal").json()["sub_scores"]["signature"])
+
+    def test_an_old_database_gets_the_owner_column(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "old.db")
+            with contextlib.closing(sqlite3.connect(path)) as conn:
+                conn.execute("CREATE TABLE signatures (id TEXT PRIMARY KEY, signer_id TEXT NOT NULL, embedding TEXT NOT NULL, created_at TEXT NOT NULL)")
+                conn.execute("INSERT INTO signatures VALUES ('1', 'p', '[]', 'then')")
+                conn.commit()
+            with db.session(path) as conn:
+                self.assertEqual(db.get_references(conn, "someone", "p"), [])
 
     def test_nothing_to_compare_with(self):
         head = t.headers("sig@example.com")

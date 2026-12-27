@@ -18,6 +18,9 @@ def main():
         print("usage: python3 -m api.create_admin <email> <password>")
         raise SystemExit(1)
     email, password = sys.argv[1], sys.argv[2]
+    if len(password) < auth.MIN_PASSWORD:
+        print(f"password must be at least {auth.MIN_PASSWORD} characters")
+        raise SystemExit(1)
     with db.session(DB_PATH) as conn:
         if db.get_user_by_email(conn, email):
             print("email already registered")

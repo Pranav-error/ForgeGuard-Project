@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS signatures (
     id TEXT PRIMARY KEY,
     signer_id TEXT NOT NULL,
     embedding TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
@@ -83,6 +84,9 @@ def connect(path: str = "forgeguard.db") -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     if "record_hash" not in [c["name"] for c in conn.execute("PRAGMA table_info(ledger_blocks)")]:
         conn.execute("ALTER TABLE ledger_blocks ADD COLUMN record_hash TEXT NOT NULL DEFAULT ''")
+    # references from before they had an owner match no account: register them again
+    if "owner_id" not in [c["name"] for c in conn.execute("PRAGMA table_info(signatures)")]:
+        conn.execute("ALTER TABLE signatures ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -123,19 +127,20 @@ def list_audit_log(conn: sqlite3.Connection, limit: int = 100):
     return [dict(r) for r in rows]
 
 
-def add_signature(conn: sqlite3.Connection, signer_id: str, embedding) -> str:
+def add_signature(conn: sqlite3.Connection, owner_id: str, signer_id: str, embedding) -> str:
     row_id = str(uuid.uuid4())
     conn.execute(
-        "INSERT INTO signatures (id, signer_id, embedding, created_at) VALUES (?, ?, ?, ?)",
-        (row_id, signer_id, json.dumps(embedding.tolist()), _now()),
+        "INSERT INTO signatures (id, owner_id, signer_id, embedding, created_at) VALUES (?, ?, ?, ?, ?)",
+        (row_id, owner_id, signer_id, json.dumps(embedding.tolist()), _now()),
     )
     return row_id
 
 
-def get_references(conn: sqlite3.Connection, signer_id: str):
+def get_references(conn: sqlite3.Connection, owner_id: str, signer_id: str):
+    """Only the references this account registered: nobody else can add one under the same signer."""
     import numpy as np
 
-    rows = conn.execute("SELECT embedding FROM signatures WHERE signer_id = ?", (signer_id,)).fetchall()
+    rows = conn.execute("SELECT embedding FROM signatures WHERE owner_id = ? AND signer_id = ?", (owner_id, signer_id)).fetchall()
     return [np.array(json.loads(r["embedding"]), dtype=np.float32) for r in rows]
 
 

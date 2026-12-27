@@ -92,7 +92,7 @@ def main():
     labels, scores, forged_groups, registered = defaultdict(Counter), defaultdict(list), {}, set()
     for group, forged, page, doc_type, signer in samples:
         if signer is not None and signer not in registered:
-            db.add_signature(conn, str(signer), orchestrator.signature.embed(render_style_sample(signer, 0)))
+            db.add_signature(conn, user, str(signer), orchestrator.signature.embed(render_style_sample(signer, 0)))
             registered.add(signer)
         result = orchestrator.verify(conn, page, doc_type, str(signer) if signer else None, user)
         labels[group][result["label"]] += 1

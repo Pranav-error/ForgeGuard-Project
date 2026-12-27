@@ -79,6 +79,7 @@ export function Login() {
             <input
               type="password"
               required
+              minLength={mode === 'login' ? undefined : 8}
               className={inputClass}
               placeholder="••••••••"
               value={password}

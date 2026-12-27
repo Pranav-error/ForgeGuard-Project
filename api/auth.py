@@ -17,6 +17,7 @@ from fastapi import Header, HTTPException
 # OWASP's 16MB scrypt profile: slow enough to matter, small enough for a 512MB instance.
 # The parameters are stored in every hash, so raising them here never locks anyone out.
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 5
+MIN_PASSWORD = 8  # for new accounts; older shorter passwords still log in
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> str:

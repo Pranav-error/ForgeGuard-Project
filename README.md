@@ -352,7 +352,7 @@ failing the entire batch.
 |---|---|---|
 | `POST /auth/register` | — | Create a `verifier` account |
 | `POST /auth/login` | — | Get a bearer token |
-| `POST /signatures` | verifier | Register a reference signature for a signer |
+| `POST /signatures` | verifier | Register a reference signature for a signer; only the account that registered it is compared against it |
 | `POST /documents` | verifier | Upload a document; runs the full 5-service pipeline synchronously and returns the fused result |
 | `POST /documents/batch` | verifier | Same pipeline, one `doc_type` applied to any number of files in one request — competing products (Onfido, Jumio, AU10TIX) all offer bulk processing; this is the minimal real version |
 | `GET /documents/{id}/verification` | owner or admin | Re-fetch a past result from SQLite |
@@ -459,7 +459,7 @@ one honestly needs real face data this project doesn't have.
 |---|---|
 | `users` | `id`, `email` (unique), `password_hash`, `role` (`verifier`\|`admin`), `created_at` |
 | `sessions` | `token` (PK), `user_id`, `created_at` |
-| `signatures` | `id`, `signer_id`, `embedding` (JSON float array), `created_at` — 1–5 rows per signer |
+| `signatures` | `id`, `owner_id`, `signer_id`, `embedding` (JSON float array), `created_at` — 1–5 rows per account and signer |
 | `documents` | `id`, `uploaded_by`, `doc_type`, `sha256_hash`, `uploaded_at` |
 | `verifications` | `id`, `document_id`, `signature_sub_score`, `tamper_sub_score`, `ocr_sub_score`, `anomaly_sub_score`, `final_score`, `label`, `reason_text`, `created_at` |
 | `ledger_blocks` | `block_index` (PK), `document_id`, `verification_id`, `document_hash`, `prev_hash`, `block_hash`, `created_at`, `record_hash` |
@@ -566,7 +566,7 @@ python3 -m scripts.eval_decisions
 python3 -m unittest discover -s tests -t .
 ```
 
-After a new signature model, register every reference signature again.
+After a new signature model, register every reference signature again. The same applies once after the update that made references private to the account: references stored before it match no account. New passwords need at least 8 characters.
 
 Synthetic pages only, no dataset needed:
 
