@@ -1,0 +1,19 @@
+0:00  This is ForgeGuard, our college major project. It answers one question. Is this document real?
+0:08  We start as a verifier, the person who checks documents. First we create an account, and then sign in with the same email and password.
+0:22  A new dashboard is empty, and shows three steps.
+0:28  Step one is to register the signer's genuine signature. Later documents are compared with it.
+0:38  Step two. We upload a genuine identity card, and give the same signer I D.
+0:48  It is marked genuine, with a score and a reason.
+0:54  Now the same card with a forged signature.
+1:00  It is not accepted. The signature check fails.
+1:06  Next, a card where one region has been edited.
+1:14  The heat map outlines the edited region.
+1:22  A report can be downloaded.
+1:28  Step three checks many files together.
+1:32  These are invoices, with no signature, so we leave the signer I D empty.
+1:42  One invoice has a wrong total, and only that one fails the arithmetic check. The other is still flagged, because our tamper model can raise false alarms.
+1:52  History keeps every result.
+1:56  Each one opens to show its reason and scores.
+2:04  Analytics summarises the verdicts and average scores.
+2:16  Now the administrator signs in.
+2:28  The audit log records each step, and the integrity check confirms that the hash chain is unbroken.
