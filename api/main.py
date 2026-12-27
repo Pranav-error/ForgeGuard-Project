@@ -3,7 +3,7 @@
     uvicorn api.main:app --reload
 
 Checkpoints are part of the app image and always load from ROOT. The SQLite
-DB and heatmap files are *data*, not app code: they live under
+DB, heatmaps and uploaded documents are *data*, not app code: they live under
 FORGEGUARD_DATA_DIR (defaults to ROOT for local dev) so a hosting platform
 can point it at a persistent volume -- e.g. Render's disk mounted at /data --
 without surviving only as long as the container does.
@@ -17,6 +17,7 @@ in web/ separately (its Vite dev server proxies API calls back to this app).
 """
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, UploadFile
@@ -34,6 +35,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("FORGEGUARD_DATA_DIR", str(ROOT)))
 STORAGE = DATA_DIR / "storage" / "heatmaps"
 STORAGE.mkdir(parents=True, exist_ok=True)
+UPLOADS = DATA_DIR / "storage" / "documents"  # the original files, as uploaded
+UPLOADS.mkdir(parents=True, exist_ok=True)
+RETENTION_DAYS = float(os.environ.get("FORGEGUARD_RETENTION_DAYS", "30"))
 DB_PATH = str(DATA_DIR / "forgeguard.db")
 STATIC_DIR = ROOT / "web" / "dist"  # the built React app (web/) -- see Dockerfile
 
@@ -42,9 +46,22 @@ app = FastAPI(title="ForgeGuard")
 orchestrator: Orchestrator | None = None
 
 
+def delete_old_files() -> None:
+    """NFR-3: documents and their heatmaps go after RETENTION_DAYS; hashes, scores and ledger stay.
+
+    # ponytail: runs at startup and on each upload, so an idle server deletes late; add a timer
+    # if the period has to be exact.
+    """
+    oldest = time.time() - RETENTION_DAYS * 86400
+    for path in (*UPLOADS.iterdir(), *STORAGE.glob("*.png")):
+        if path.stat().st_mtime < oldest:
+            path.unlink(missing_ok=True)
+
+
 @app.on_event("startup")
 def startup():
     global orchestrator
+    delete_old_files()
     db.connect(DB_PATH).close()  # ensure schema exists
     tamper_ckpt = ROOT / "tamper_checkpoint.pt"
     signature_ckpt = ROOT / "signature_checkpoint.pt"
@@ -129,9 +146,13 @@ async def register_signature(
     return {"id": row_id, "signer_id": signer_id}
 
 
-def _verify_one(conn: sqlite3.Connection, user: dict, page: Image.Image, doc_type: str, signer_id: str | None) -> dict:
-    """Shared by /documents and /documents/batch -- same pipeline call, same heatmap handling."""
+async def _verify_one(conn: sqlite3.Connection, user: dict, file: UploadFile, doc_type: str, signer_id: str | None) -> dict:
+    """Shared by /documents and /documents/batch -- same pipeline call, same file handling."""
+    page = await load_image(file)
+    delete_old_files()
     result = orchestrator.verify(conn, page, doc_type, signer_id, uploaded_by=user["id"])
+    await file.seek(0)
+    (UPLOADS / result["document_id"]).write_bytes(await file.read())
 
     heatmap = result.pop("_heatmap")
     heatmap_url = None
@@ -154,8 +175,7 @@ async def upload_document(
     user: dict = Depends(current_user),
 ):
     require_doc_type(doc_type)
-    page = await load_image(file)
-    return JSONResponse(_verify_one(conn, user, page, doc_type, signer_id))
+    return JSONResponse(await _verify_one(conn, user, file, doc_type, signer_id))
 
 
 @app.post("/documents/batch")
@@ -173,12 +193,13 @@ async def upload_batch(
     results = []
     for f in files:
         try:
-            page = await load_image(f)
-            r = _verify_one(conn, user, page, doc_type, signer_id)
+            r = await _verify_one(conn, user, f, doc_type, signer_id)
+            conn.commit()  # so that a later file's failure can be rolled back alone
             results.append({"filename": f.filename, **r})
         except HTTPException as e:
             results.append({"filename": f.filename, "error": e.detail})
         except Exception as e:
+            conn.rollback()  # never a verification without its ledger block
             results.append({"filename": f.filename, "error": str(e)})
     return JSONResponse(results)
 
@@ -230,6 +251,16 @@ def get_heatmap(document_id: str, document: dict = Depends(readable_document)):
     return FileResponse(str(path))
 
 
+@app.get("/documents/{document_id}/file")
+def get_file(document_id: str, document: dict = Depends(readable_document)):
+    path = UPLOADS / document["id"]
+    if not path.exists():  # deleted after RETENTION_DAYS, or uploaded before the files were kept
+        raise HTTPException(404, "not found")
+    # a download of unknown type: a user's file must never be rendered as a page of this site
+    return FileResponse(str(path), media_type="application/octet-stream", filename=f"document-{document_id[:8]}",
+                        headers={"X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/admin/audit-log")
 def audit_log(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
     auth.require_admin(user)
@@ -238,7 +269,7 @@ def audit_log(conn: sqlite3.Connection = Depends(get_db, scope="function"), user
 
 @app.get("/documents/{document_id}/anchor")
 def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db, scope="function"), document: dict = Depends(readable_document)):
-    """Phase 2: the ledger block that anchors this document's hash (Gap 9 / O9)."""
+    """Phase 2: the ledger block that anchors this document and its result (Gap 9 / O9)."""
     block = db.get_block_for_document(conn, document_id)
     if block is None:
         raise HTTPException(404, "not found")
@@ -247,7 +278,7 @@ def get_anchor(document_id: str, conn: sqlite3.Connection = Depends(get_db, scop
 
 @app.get("/admin/ledger/verify")
 def verify_ledger(conn: sqlite3.Connection = Depends(get_db, scope="function"), user: dict = Depends(current_user)):
-    """Phase 2: re-derive every block's hash and check the chain is unbroken."""
+    """Phase 2: check the chain is unbroken and every stored verification still matches its block."""
     auth.require_admin(user)
     return db.verify_chain(conn)
 

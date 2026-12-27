@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS ledger_blocks (
     document_hash TEXT NOT NULL,
     prev_hash TEXT NOT NULL,
     block_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    record_hash TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS audit_log (
     id TEXT PRIMARY KEY,
@@ -80,6 +81,8 @@ def connect(path: str = "forgeguard.db") -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    if "record_hash" not in [c["name"] for c in conn.execute("PRAGMA table_info(ledger_blocks)")]:
+        conn.execute("ALTER TABLE ledger_blocks ADD COLUMN record_hash TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -176,6 +179,17 @@ def add_audit(conn: sqlite3.Connection, action: str, verification_id: str | None
     )
 
 
+def _record_hash(conn: sqlite3.Connection, verification_id: str) -> str | None:
+    """Hash of everything stored about one verification: scores, label, reason and its document."""
+    from ledger import hash_record
+
+    row = conn.execute(
+        """SELECT v.*, d.uploaded_by, d.doc_type, d.sha256_hash, d.uploaded_at FROM verifications v
+           JOIN documents d ON d.id = v.document_id WHERE v.id = ?""", (verification_id,)
+    ).fetchone()
+    return hash_record(dict(row)) if row else None
+
+
 def add_block(conn: sqlite3.Connection, document_id: str, verification_id: str, document_hash: str) -> dict:
     """Append the next block to the hash chain (Phase 2 -- Gap 9 / O9)."""
     from ledger import make_block, GENESIS_HASH
@@ -183,13 +197,14 @@ def add_block(conn: sqlite3.Connection, document_id: str, verification_id: str, 
     last = conn.execute("SELECT * FROM ledger_blocks ORDER BY block_index DESC LIMIT 1").fetchone()
     index = (last["block_index"] + 1) if last else 0
     prev_hash = last["block_hash"] if last else GENESIS_HASH
-    block = make_block(index, document_id, verification_id, document_hash, prev_hash, _now())
+    block = make_block(index, document_id, verification_id, document_hash, prev_hash, _now(),
+                       _record_hash(conn, verification_id))
     conn.execute(
         """INSERT INTO ledger_blocks
-           (block_index, document_id, verification_id, document_hash, prev_hash, block_hash, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+           (block_index, document_id, verification_id, document_hash, prev_hash, block_hash, created_at, record_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (block.index, block.document_id, block.verification_id, block.document_hash,
-         block.prev_hash, block.block_hash, block.created_at),
+         block.prev_hash, block.block_hash, block.created_at, block.record_hash),
     )
     return block.__dict__
 
@@ -202,17 +217,24 @@ def get_block_for_document(conn: sqlite3.Connection, document_id: str):
 
 
 def verify_chain(conn: sqlite3.Connection) -> dict:
-    """Re-derive every block's hash and check the linkage (Phase 2 integrity check)."""
+    """Re-derive every block's hash, check the linkage, and compare each stored verification with
+    the record hash in its block (Phase 2 integrity check). broken_at is the first bad block; it
+    equals the length when a verification has no block, e.g. because the newest one was deleted."""
     from ledger import Block, verify_links
 
     rows = conn.execute("SELECT * FROM ledger_blocks ORDER BY block_index ASC").fetchall()
     blocks = [
         Block(r["block_index"], r["document_id"], r["verification_id"], r["document_hash"],
-              r["prev_hash"], r["created_at"], r["block_hash"])
+              r["prev_hash"], r["created_at"], r["block_hash"], r["record_hash"])
         for r in rows
     ]
+    broken = [b.index for b in blocks if b.record_hash and b.record_hash != _record_hash(conn, b.verification_id)]
+    if conn.execute("SELECT 1 FROM verifications WHERE id NOT IN (SELECT verification_id FROM ledger_blocks)").fetchone():
+        broken.append(len(blocks))
     valid, broken_at = verify_links(blocks)
-    return {"valid": valid, "length": len(blocks), "broken_at": broken_at}
+    if not valid:
+        broken.append(broken_at)
+    return {"valid": not broken, "length": len(blocks), "broken_at": min(broken, default=None)}
 
 
 def get_verification(conn: sqlite3.Connection, document_id: str):
