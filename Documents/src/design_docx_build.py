@@ -1,7 +1,8 @@
 # Build System_Design_Document.docx from design_out.html (run design_build.py first).
 # The inline SVG diagram can't survive a plain pandoc conversion, so it's rendered to
 # PNG with headless Chrome first and swapped in as an <img>.
-import re, subprocess, pathlib
+import os, re, subprocess, pathlib
+os.chdir(pathlib.Path(__file__).resolve().parent)
 from docx import Document
 from docx.shared import Pt, Inches
 from docx.oxml.ns import qn
@@ -79,7 +80,6 @@ for p in d.paragraphs:
             ext.set("cx", str(new_w)); ext.set("cy", str(int(hgt * scale)))
         p.alignment = 1
 
-pathlib.Path("Documents").mkdir(exist_ok=True)
-d.save("Documents/System_Design_Document.docx")
+d.save("../System_Design_Document.docx")
 pathlib.Path("_diagram.png").unlink()
 print("ok")

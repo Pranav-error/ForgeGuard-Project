@@ -1,9 +1,5 @@
 Documents/
-papers/
-txt/
-*.pdf
-*.docx
-/*.html
+demo_documents/
 storage/
 backend/storage/
 backend/tests/

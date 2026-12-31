@@ -137,12 +137,10 @@ ForgeGuard-Project/
 │   ├── *_checkpoint.pt          # The three trained models the API loads
 │   └── requirements.txt         # Full-system Python dependencies
 ├── frontend/                # React + Vite + TypeScript + Tailwind frontend (see below)
-├── Documents/               # Built project documents (.pdf and editable .docx deliverables)
+├── Documents/               # Project documents (.pdf/.docx), HTML/Python builders (src/), and 52 survey papers (papers/, txt/)
 ├── demo_documents/          # Five documents to try, with the results to expect (TESTING.md)
-├── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
-│                             #   re-fetch with scripts/fetch_sidtd.py)
-├── papers/, txt/            # The 52 literature-survey source papers (PDF) and text extracts
-└── *.html, *_build.py       # Source templates + build scripts for the 5 project documents
+└── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
+                              #   re-fetch with scripts/fetch_sidtd.py)
 ```
 
 Every one of the first six directories is real, working Python with its own self-check — there is
@@ -579,15 +577,15 @@ python3 -m anomaly_detection.evaluate --checkpoint runs/anomaly_synthetic.pt --s
 ### Building the documents
 
 ```bash
-python3 build.py                      # -> Documents/Literature_Survey_Report.pdf
-python3 objectives_build.py           # -> Documents/Project_Objectives.pdf
-python3 objectives_docx_build.py      # -> Documents/Project_Objectives.docx (editable)
-python3 design_build.py               # -> Documents/System_Design_Document.pdf
-python3 design_docx_build.py          # -> Documents/System_Design_Document.docx (editable)
-python3 detailed_design_build.py      # -> Documents/Detailed_Design_Document.pdf
-python3 detailed_design_docx_build.py # -> Documents/Detailed_Design_Document.docx (editable)
-python3 paper_build.py                # -> Documents/ForgeGuard_IEEE_Paper.pdf
-python3 docx_build.py                 # -> Documents/ForgeGuard_IEEE_Paper.docx
+python3 Documents/src/build.py                      # -> Documents/Literature_Survey_Report.pdf
+python3 Documents/src/objectives_build.py           # -> Documents/Project_Objectives.pdf
+python3 Documents/src/objectives_docx_build.py      # -> Documents/Project_Objectives.docx (editable)
+python3 Documents/src/design_build.py               # -> Documents/System_Design_Document.pdf
+python3 Documents/src/design_docx_build.py          # -> Documents/System_Design_Document.docx (editable)
+python3 Documents/src/detailed_design_build.py      # -> Documents/Detailed_Design_Document.pdf
+python3 Documents/src/detailed_design_docx_build.py # -> Documents/Detailed_Design_Document.docx (editable)
+python3 Documents/src/paper_build.py                # -> Documents/ForgeGuard_IEEE_Paper.pdf
+python3 Documents/src/docx_build.py                 # -> Documents/ForgeGuard_IEEE_Paper.docx
 ```
 
 Each `*_docx_build.py` must run after its matching `*_build.py` (it converts that script's
@@ -877,6 +875,6 @@ blockchain network (the ledger is intentionally local/permissioned — see
 
 ## License
 
-The papers under `papers/` and `txt/` are included for reference as part of the literature survey
+The papers under `Documents/papers/` and `Documents/txt/` are included for reference as part of the literature survey
 and remain the copyright of their respective publishers (IEEE and others) — they are not covered
 by any license on this repository's own content.

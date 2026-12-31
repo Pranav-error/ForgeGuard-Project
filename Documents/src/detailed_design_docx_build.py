@@ -1,6 +1,7 @@
 # Build Detailed_Design_Document.docx from detailed_design_out.html (run detailed_design_build.py first).
 # Both inline SVG diagrams are rendered to PNG with headless Chrome first and swapped in as <img>.
-import re, subprocess, pathlib
+import os, re, subprocess, pathlib
+os.chdir(pathlib.Path(__file__).resolve().parent)
 from docx import Document
 from docx.shared import Pt, Inches
 from docx.oxml.ns import qn
@@ -77,8 +78,7 @@ for p in d.paragraphs:
             ext.set("cx", str(new_w)); ext.set("cy", str(int(hgt * scale)))
         p.alignment = 1
 
-pathlib.Path("Documents").mkdir(exist_ok=True)
-d.save("Documents/Detailed_Design_Document.docx")
+d.save("../Detailed_Design_Document.docx")
 for i in range(1, len(svgs) + 1):
     pathlib.Path(f"_diagram{i}.png").unlink()
 print("ok")

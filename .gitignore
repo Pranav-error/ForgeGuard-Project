@@ -22,4 +22,6 @@ design_out.html
 objectives_out.html
 detailed_design_out.html
 paper_out.html
+Documents/src/*_out.html
+Documents/src/out.html
 runs/

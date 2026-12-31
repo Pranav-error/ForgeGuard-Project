@@ -1,5 +1,6 @@
 # Build Project_Objectives.docx from objectives_out.html (run objectives_build.py first).
-import subprocess, pathlib
+import os, subprocess, pathlib
+os.chdir(pathlib.Path(__file__).resolve().parent)
 from docx import Document
 from docx.shared import Pt
 from docx.oxml.ns import qn
@@ -46,6 +47,5 @@ for t in d.tables:
             for p in c.paragraphs:
                 for r in p.runs: r.font.size = Pt(10)
 
-pathlib.Path("Documents").mkdir(exist_ok=True)
-d.save("Documents/Project_Objectives.docx")
+d.save("../Project_Objectives.docx")
 print("ok")
