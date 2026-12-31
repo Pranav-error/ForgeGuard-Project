@@ -108,13 +108,13 @@ adding one more call.
 The project followed a four-stage design process before any service was implemented; each
 document is both a PDF/DOCX deliverable and traceable, identifier-for-identifier, into the next:
 
-| Document | Contents |
+| Document (`Documents/`) | Contents |
 |---|---|
-| **`Literature_Survey_Report.pdf`** | A survey of 52 IEEE papers (2018–2026) across four themes — signature verification, image tampering localisation, document/financial/legal forgery detection, and blockchain-anchored credential verification. Ends in **9 literature gaps** and the functional/non-functional requirements (`FR-*`, `NFR-*`) derived from them. |
-| **`Project_Objectives.pdf` / `.docx`** | **Objectives O1–O9**, one per literature gap, each traced to the requirement IDs it is implemented through. The `.docx` is a fully editable native Word document. |
-| **`System_Design_Document.pdf` / `.docx`** | The architecture above: four (now five) detector services behind one orchestrator, one REST API, one data model — implements O1–O9. Includes an SVG architecture diagram, the data schema, and an NFR-to-design-decision mapping table. |
-| **`Detailed_Design_Document.pdf` / `.docx`** | Class/component breakdown, algorithms, data structures, and interface specs for every service — down to real code excerpts for the assigned module — plus a message-level sequence diagram and system-wide error handling. |
-| **`ForgeGuard_IEEE_Paper.docx` / `.pdf`** | An IEEE-format paper draft summarising the survey and approach, with the full 5-author byline. |
+| **`Documents/Literature_Survey_Report.pdf`** | A survey of 52 IEEE papers (2018–2026) across four themes — signature verification, image tampering localisation, document/financial/legal forgery detection, and blockchain-anchored credential verification. Ends in **9 literature gaps** and the functional/non-functional requirements (`FR-*`, `NFR-*`) derived from them. |
+| **`Documents/Project_Objectives.pdf` / `.docx`** | **Objectives O1–O9**, one per literature gap, each traced to the requirement IDs it is implemented through. The `.docx` is a fully editable native Word document. |
+| **`Documents/System_Design_Document.pdf` / `.docx`** | The architecture above: four (now five) detector services behind one orchestrator, one REST API, one data model — implements O1–O9. Includes an SVG architecture diagram, the data schema, and an NFR-to-design-decision mapping table. |
+| **`Documents/Detailed_Design_Document.pdf` / `.docx`** | Class/component breakdown, algorithms, data structures, and interface specs for every service — down to real code excerpts for the assigned module — plus a message-level sequence diagram and system-wide error handling. |
+| **`Documents/ForgeGuard_IEEE_Paper.docx` / `.pdf`** | An IEEE-format paper draft summarising the survey and approach, with the full 5-author byline. |
 
 All five are generated from HTML source (`report.html`, `objectives.html`, `design.html`,
 `detailed_design.html`, `paper.html`) via headless-Chrome PDF printing and a pandoc→python-docx
@@ -137,12 +137,12 @@ ForgeGuard-Project/
 │   ├── *_checkpoint.pt          # The three trained models the API loads
 │   └── requirements.txt         # Full-system Python dependencies
 ├── frontend/                # React + Vite + TypeScript + Tailwind frontend (see below)
+├── Documents/               # Built project documents (.pdf and editable .docx deliverables)
 ├── demo_documents/          # Five documents to try, with the results to expect (TESTING.md)
 ├── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
 │                             #   re-fetch with scripts/fetch_sidtd.py)
 ├── papers/, txt/            # The 52 literature-survey source papers (PDF) and text extracts
-├── *.html, *_build.py       # Source templates + build scripts for the 5 project documents
-└── *.pdf, *.docx            # The built project documents themselves
+└── *.html, *_build.py       # Source templates + build scripts for the 5 project documents
 ```
 
 Every one of the first six directories is real, working Python with its own self-check — there is
@@ -579,15 +579,15 @@ python3 -m anomaly_detection.evaluate --checkpoint runs/anomaly_synthetic.pt --s
 ### Building the documents
 
 ```bash
-python3 build.py                      # -> Literature_Survey_Report.pdf
-python3 objectives_build.py           # -> Project_Objectives.pdf
-python3 objectives_docx_build.py      # -> Project_Objectives.docx (editable)
-python3 design_build.py               # -> System_Design_Document.pdf
-python3 design_docx_build.py          # -> System_Design_Document.docx (editable)
-python3 detailed_design_build.py      # -> Detailed_Design_Document.pdf
-python3 detailed_design_docx_build.py # -> Detailed_Design_Document.docx (editable)
-python3 paper_build.py                # -> ForgeGuard_IEEE_Paper.pdf
-python3 docx_build.py                 # -> ForgeGuard_IEEE_Paper.docx
+python3 build.py                      # -> Documents/Literature_Survey_Report.pdf
+python3 objectives_build.py           # -> Documents/Project_Objectives.pdf
+python3 objectives_docx_build.py      # -> Documents/Project_Objectives.docx (editable)
+python3 design_build.py               # -> Documents/System_Design_Document.pdf
+python3 design_docx_build.py          # -> Documents/System_Design_Document.docx (editable)
+python3 detailed_design_build.py      # -> Documents/Detailed_Design_Document.pdf
+python3 detailed_design_docx_build.py # -> Documents/Detailed_Design_Document.docx (editable)
+python3 paper_build.py                # -> Documents/ForgeGuard_IEEE_Paper.pdf
+python3 docx_build.py                 # -> Documents/ForgeGuard_IEEE_Paper.docx
 ```
 
 Each `*_docx_build.py` must run after its matching `*_build.py` (it converts that script's

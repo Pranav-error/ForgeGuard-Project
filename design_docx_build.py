@@ -79,6 +79,7 @@ for p in d.paragraphs:
             ext.set("cx", str(new_w)); ext.set("cy", str(int(hgt * scale)))
         p.alignment = 1
 
-d.save("System_Design_Document.docx")
+pathlib.Path("Documents").mkdir(exist_ok=True)
+d.save("Documents/System_Design_Document.docx")
 pathlib.Path("_diagram.png").unlink()
 print("ok")

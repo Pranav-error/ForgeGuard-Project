@@ -46,5 +46,6 @@ for t in d.tables:
             for p in c.paragraphs:
                 for r in p.runs: r.font.size = Pt(10)
 
-d.save("Project_Objectives.docx")
+pathlib.Path("Documents").mkdir(exist_ok=True)
+d.save("Documents/Project_Objectives.docx")
 print("ok")

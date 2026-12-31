@@ -77,7 +77,8 @@ for p in d.paragraphs:
             ext.set("cx", str(new_w)); ext.set("cy", str(int(hgt * scale)))
         p.alignment = 1
 
-d.save("Detailed_Design_Document.docx")
+pathlib.Path("Documents").mkdir(exist_ok=True)
+d.save("Documents/Detailed_Design_Document.docx")
 for i in range(1, len(svgs) + 1):
     pathlib.Path(f"_diagram{i}.png").unlink()
 print("ok")

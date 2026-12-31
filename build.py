@@ -21,6 +21,7 @@ V = {
 h = pathlib.Path("report.html").read_text()
 for k, v in V.items(): h = h.replace("{{%s}}" % k, v)
 assert "{{" not in h
+pathlib.Path("Documents").mkdir(exist_ok=True)
 pathlib.Path("out.html").write_text(h)
 subprocess.run(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless", "--disable-gpu",
-  "--no-pdf-header-footer", "--virtual-time-budget=8000", "--print-to-pdf=Literature_Survey_Report.pdf", "out.html"], check=True, capture_output=True)
+  "--no-pdf-header-footer", "--virtual-time-budget=8000", "--print-to-pdf=Documents/Literature_Survey_Report.pdf", "out.html"], check=True, capture_output=True)

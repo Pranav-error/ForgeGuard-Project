@@ -186,6 +186,7 @@ cp.insert(0, OxmlElement("w:noColumnBalance"))
 for p in d.paragraphs:
     if p._p.pPr is not None and p._p.pPr.numPr is not None:
         p.paragraph_format.left_indent, p.paragraph_format.first_line_indent = Pt(12), Pt(-9)
-d.save("ForgeGuard_IEEE_Paper.docx")
+pathlib.Path("Documents").mkdir(exist_ok=True)
+d.save("Documents/ForgeGuard_IEEE_Paper.docx")
 for i in range(1, len(figs) + 1): pathlib.Path(f"fig{i}.png").unlink()
 print("ok")
