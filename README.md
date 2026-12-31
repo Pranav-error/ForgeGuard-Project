@@ -124,31 +124,25 @@ pipeline for the editable `.docx` versions — see [Building the documents](#bui
 
 ```
 ForgeGuard-Project/
-├── tamper_localisation/     # Service 1 — assigned module (see below)
-├── signature_verification/  # Service 2
-├── ocr_validation/          # Service 3
-├── anomaly_detection/       # Service 4 (Phase 2)
-├── fusion/                  # Service 5 — combines all of the above
-├── ledger/                  # Phase 2 — hash-chain anchoring (pure logic)
-├── api/                     # Orchestrator, SQLite persistence, auth/RBAC, REST routes
-├── web/                     # React + Vite + TypeScript + Tailwind frontend (see below)
-├── scripts/                 # train_signature.py -- the signature model on real signatures
-│                             #   train_real.py -- the anomaly (and trial tamper) models on real pages
-│                             #   eval_real.py -- each model on the real test images
-│                             #   real_sets.py -- loading and leak-free train/validation/test parts
-│                             #   eval_decisions.py -- false accepts / false rejects of the whole pipeline
-│                             #   fetch_sidtd.py, eval_real_data.py -- SIDTD images for the tamper model
-│                             #   overfit_tamper.py -- can the tamper network learn at all?
+├── backend/                 # Python backend, ML services, scripts, checkpoints, and test suite
+│   ├── tamper_localisation/     # Service 1 — assigned module (see below)
+│   ├── signature_verification/  # Service 2
+│   ├── ocr_validation/          # Service 3
+│   ├── anomaly_detection/       # Service 4 (Phase 2)
+│   ├── fusion/                  # Service 5 — combines all of the above
+│   ├── ledger/                  # Phase 2 — hash-chain anchoring (pure logic)
+│   ├── api/                     # Orchestrator, SQLite persistence, auth/RBAC, REST routes
+│   ├── scripts/                 # Real-data fetch, training, and evaluation scripts
+│   ├── tests/                   # HTTP test suite, also runs every service's self-check
+│   ├── *_checkpoint.pt          # The three trained models the API loads
+│   └── requirements.txt         # Full-system Python dependencies
+├── frontend/                # React + Vite + TypeScript + Tailwind frontend (see below)
 ├── demo_documents/          # Five documents to try, with the results to expect (TESTING.md)
-├── tests/                   # HTTP test suite, also runs every service's self-check
-├── *_checkpoint.pt          # The three trained models the API loads
 ├── data/sidtd/              # Real SIDTD/MIDV-2020 images (gitignored, not ours to redistribute;
 │                             #   re-fetch with scripts/fetch_sidtd.py)
-├── storage/heatmaps/        # Rendered heatmap overlays (generated at runtime, gitignored)
 ├── papers/, txt/            # The 52 literature-survey source papers (PDF) and text extracts
 ├── *.html, *_build.py       # Source templates + build scripts for the 5 project documents
-├── *.pdf, *.docx            # The built project documents themselves
-└── requirements.txt         # Full-system Python dependencies
+└── *.pdf, *.docx            # The built project documents themselves
 ```
 
 Every one of the first six directories is real, working Python with its own self-check — there is
@@ -473,6 +467,7 @@ the application; use an encrypted disk for real documents.
 ## Setup and running the system
 
 ```bash
+cd backend
 pip install -r requirements.txt      # torch, fastapi, uvicorn, scipy, scikit-learn, etc.
 brew install tesseract               # OCR binary, shelled out to directly (no Python wrapper)
 
@@ -483,19 +478,19 @@ python3 -m unittest discover -s tests -t .
 uvicorn api.main:app --reload
 
 # in a second terminal: run the frontend dev server (proxies API calls to the backend above)
-cd web && npm install && npm run dev
+cd frontend && npm install && npm run dev
 # open http://localhost:5173 -- register an account, sign in, register a reference
 # signature, then upload a document
 
 # bootstrap an admin account (self-registration only ever creates "verifier")
-python3 -m api.create_admin admin@example.com somepassword
+cd backend && python3 -m api.create_admin admin@example.com somepassword
 ```
 
 To run it the way it's actually deployed — one process, no separate dev server — build the
 frontend and let the backend serve it:
 
 ```bash
-cd web && npm install && npm run build && cd ..
+cd frontend && npm install && npm run build && cd ../backend
 uvicorn api.main:app --reload
 # open http://127.0.0.1:8000
 ```

@@ -40,7 +40,9 @@ UPLOADS = DATA_DIR / "storage" / "documents"  # the original files, as uploaded
 UPLOADS.mkdir(parents=True, exist_ok=True)
 RETENTION_DAYS = float(os.environ.get("FORGEGUARD_RETENTION_DAYS", "30"))
 DB_PATH = str(DATA_DIR / "forgeguard.db")
-STATIC_DIR = ROOT / "web" / "dist"  # the built React app (web/) -- see Dockerfile
+_DOCKER_STATIC = ROOT / "frontend" / "dist"
+_LOCAL_STATIC = ROOT.parent / "frontend" / "dist"
+STATIC_DIR = _DOCKER_STATIC if _DOCKER_STATIC.is_dir() else _LOCAL_STATIC  # built React app (frontend/) -- see Dockerfile
 
 app = FastAPI(title="ForgeGuard")
 

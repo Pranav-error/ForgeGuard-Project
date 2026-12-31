@@ -16,5 +16,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
       # CPU wheel first, as in the Dockerfile: the default Linux wheel pulls the CUDA runtime
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -r requirements.txt
+      - run: pip install -r backend/requirements.txt
       - run: python -m unittest discover -s tests -t . -v
+        working-directory: backend

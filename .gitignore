@@ -4,16 +4,19 @@ __pycache__/
 checkpoint.pt
 *_checkpoint.pt
 # ...except the three trained checkpoints the app actually ships with (small, needed for hosting)
-!/tamper_checkpoint.pt
-!/signature_checkpoint.pt
-!/anomaly_checkpoint.pt
+!/backend/tamper_checkpoint.pt
+!/backend/signature_checkpoint.pt
+!/backend/anomaly_checkpoint.pt
 *.db
 storage/heatmaps/*.png
+backend/storage/heatmaps/*.png
 # uploaded documents are private
 storage/documents/
+backend/storage/documents/
 # third-party real-dataset images (SIDTD/MIDV-2020) -- not ours to redistribute, re-fetch with
 # scripts/fetch_sidtd.py (see tamper_localisation/README_REAL_DATA.md)
 /data/sidtd/
+/backend/data/sidtd/
 out.html
 design_out.html
 objectives_out.html

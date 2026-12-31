@@ -18,7 +18,12 @@ import requests
 import uvicorn
 from PIL import Image
 
-DEMO = Path(__file__).resolve().parent.parent / "demo_documents"
+_BACKEND_ROOT = Path(__file__).resolve().parent.parent
+DEMO = (
+    _BACKEND_ROOT / "demo_documents"
+    if (_BACKEND_ROOT / "demo_documents").is_dir()
+    else _BACKEND_ROOT.parent / "demo_documents"
+)
 MB10 = 10 * 1024 * 1024
 
 

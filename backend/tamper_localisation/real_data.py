@@ -27,7 +27,12 @@ from PIL import Image, ImageDraw, ImageFilter
 from .dataset import _augment  # reuse the existing blur/noise/recompression jitter
 from .preprocess import align_mask, preprocess
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "sidtd"
+_BACKEND_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = (
+    _BACKEND_ROOT / "data" / "sidtd"
+    if (_BACKEND_ROOT / "data" / "sidtd").is_dir()
+    else _BACKEND_ROOT.parent / "data" / "sidtd"
+)
 
 
 # ---------------------------------------------------------------- perspective warp (PIL-only)
