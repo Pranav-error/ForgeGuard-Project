@@ -37,7 +37,7 @@ export function Sidebar() {
   return (
     <aside className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 bg-white/70 backdrop-blur-sm flex flex-col md:h-screen md:sticky md:top-0">
       <Link to="/dashboard" className="flex items-center px-5 h-16 border-b border-slate-200 no-underline shrink-0">
-        <Logo size={26} />
+        <Logo size={32} />
       </Link>
 
       <Link

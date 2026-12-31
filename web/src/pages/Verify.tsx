@@ -8,6 +8,7 @@ import {
   FilePicker,
   GhostButton,
   LabelPill,
+  Logo,
   Msg,
   PrimaryButton,
   SubScoreCard,
@@ -164,8 +165,14 @@ export function Verify() {
                   </Field>
                 </div>
               </div>
-              <Field label="Document image">
-                <FilePicker label={docFile?.name ?? 'Choose an image…'} onChange={(f) => { setDocFile(f); clearResult() }} disabled={verifyLoading} required />
+              <Field label="Document image or PDF">
+                <FilePicker
+                  label={docFile?.name ?? 'Choose an image or PDF…'}
+                  accept="image/*,application/pdf,.pdf"
+                  onChange={(f) => { setDocFile(f); clearResult() }}
+                  disabled={verifyLoading}
+                  required
+                />
               </Field>
               <PrimaryButton type="submit" loading={verifyLoading} loadingText="Verifying…" disabled={!docFile}>
                 Verify document
@@ -190,9 +197,10 @@ export function Verify() {
                 <input className={inputClass} placeholder="e.g. jane_doe" value={batchSignerId} disabled={batchLoading} onChange={(e) => { setBatchSignerId(e.target.value); setBatchResults(null) }} />
               </Field>
               <p className="text-[12px] text-slate-400 -mt-2 mb-4">Without a signer ID no document can come out as Genuine.</p>
-              <Field label="Document images">
+              <Field label="Document images or PDFs">
                 <FilePicker
-                  label={batchFiles.length > 0 ? `${batchFiles.length} file(s) selected` : 'Choose multiple images…'}
+                  label={batchFiles.length > 0 ? `${batchFiles.length} file(s) selected` : 'Choose multiple images or PDFs…'}
+                  accept="image/*,application/pdf,.pdf"
                   multiple
                   onMultiChange={(f) => { setBatchFiles(f); setBatchResults(null); setBatchError(null) }}
                   disabled={batchLoading}
@@ -281,8 +289,8 @@ export function Verify() {
             </Card>
           ) : (
             <div className="border-2 border-dashed border-slate-200 rounded-xl p-7 text-center">
-              <div className="w-10 h-10 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-4">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+              <div className="w-11 h-11 rounded-lg bg-brand-50 flex items-center justify-center mx-auto mb-4">
+                <Logo size={28} withWordmark={false} />
               </div>
               <h3 className="text-[13.5px] font-bold text-slate-700 mb-1.5">Your result will appear here</h3>
               <p className="text-[12.5px] text-slate-400 leading-relaxed">

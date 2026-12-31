@@ -20,13 +20,14 @@ import sqlite3
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from . import auth, db
 from .orchestrator import Orchestrator
+from .ratelimit import client_ip, login_limiter, register_limiter
 from .report import build_report_pdf
 from .validation import load_image, require_doc_type
 from .visualize import overlay_heatmap
@@ -61,6 +62,8 @@ def delete_old_files() -> None:
 @app.on_event("startup")
 def startup():
     global orchestrator
+    login_limiter.reset()
+    register_limiter.reset()
     delete_old_files()
     db.connect(DB_PATH).close()  # ensure schema exists
     tamper_ckpt = ROOT / "tamper_checkpoint.pt"
@@ -112,7 +115,13 @@ def health():
 
 
 @app.post("/auth/register")
-def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+def register(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
+):
+    register_limiter.check(client_ip(request))
     email = auth.normalise_email(email)
     if not auth.is_email(email):
         raise HTTPException(400, "not an email address")
@@ -129,7 +138,13 @@ def register(email: str = Form(...), password: str = Form(...), conn: sqlite3.Co
 
 
 @app.post("/auth/login")
-def login(email: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(get_db, scope="function")):
+def login(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...),
+    conn: sqlite3.Connection = Depends(get_db, scope="function"),
+):
+    login_limiter.check(client_ip(request))
     user = db.get_user_by_email(conn, email)
     if user is None or not auth.verify_password(password, user["password_hash"]):
         raise HTTPException(401, "invalid credentials")
@@ -315,4 +330,9 @@ if (STATIC_DIR / "assets").is_dir():
 def spa_fallback(full_path: str):
     if not (STATIC_DIR / "index.html").is_file():  # no frontend build
         raise HTTPException(404, "not found")
+    if full_path:
+        static_root = STATIC_DIR.resolve()
+        candidate = (STATIC_DIR / full_path).resolve()
+        if candidate.is_relative_to(static_root) and candidate.is_file():
+            return FileResponse(str(candidate))
     return FileResponse(str(STATIC_DIR / "index.html"))

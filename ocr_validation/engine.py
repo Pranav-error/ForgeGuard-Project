@@ -8,6 +8,7 @@ OCR dependency (ladder rule: use what's already installed).
 # EasyOCR + PaddleOCR majority-vote once those are available, same
 # OCREngine.extract_text() contract.
 """
+import os
 import shutil
 import subprocess
 import tempfile
@@ -15,7 +16,22 @@ from pathlib import Path
 
 from PIL import Image
 
-TESSERACT = shutil.which("tesseract")
+
+def _find_tesseract() -> str | None:
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    for candidate in (
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe"),
+    ):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+TESSERACT = _find_tesseract()
 
 
 def extract_text(image: Image.Image) -> str:

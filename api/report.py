@@ -9,12 +9,15 @@ needs a full Chrome install, which the production Docker image deliberately does
 handful of known fields, so a direct canvas/platypus layout is the simpler tool for the job.
 """
 import io
+from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+LOGO_PATH = Path(__file__).resolve().parent / "logo.png"
 
 LABEL_COLORS = {
     "Genuine": colors.HexColor("#047857"),
@@ -38,7 +41,13 @@ def build_report_pdf(document: dict, verification: dict, heatmap_path: str | Non
     score_style = ParagraphStyle("Score", parent=styles["Title"], fontSize=28, leading=34, textColor=label_color, spaceAfter=4)
     reason_style = ParagraphStyle("Reason", parent=styles["Normal"], fontSize=10, leading=14)
 
-    flow = [
+    flow = []
+    if LOGO_PATH.is_file():
+        logo_img = Image(str(LOGO_PATH), width=1.8 * inch, height=0.37 * inch, kind="proportional")
+        logo_img.hAlign = "LEFT"
+        flow += [logo_img, Spacer(1, 10)]
+
+    flow += [
         Paragraph("ForgeGuard Verification Report", title_style),
         Paragraph(
             f"Document {document['id']} &middot; verified {verification['created_at']}",

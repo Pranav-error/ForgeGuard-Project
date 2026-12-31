@@ -1,18 +1,23 @@
 import { cloneElement, isValidElement, useId, type ReactNode } from 'react'
 
-export function Logo({ size = 28, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
+export function Logo({ size = 34, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <span
-        className="rounded-md bg-brand-600 flex items-center justify-center shrink-0"
-        style={{ width: size, height: size }}
-      >
-        <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z" />
-          <path d="m9 12 2 2 4-4" />
-        </svg>
-      </span>
-      {withWordmark && <span className="font-display font-semibold text-[16px] tracking-tight text-slate-900">ForgeGuard</span>}
+    <span className="inline-flex items-center shrink-0">
+      {withWordmark ? (
+        <img
+          src="/logo.png"
+          alt="ForgeGuard"
+          style={{ height: size, width: 'auto' }}
+          className="block select-none object-contain"
+        />
+      ) : (
+        <img
+          src="/logo-mark.png"
+          alt="ForgeGuard"
+          style={{ height: size, width: size }}
+          className="block select-none object-contain"
+        />
+      )}
     </span>
   )
 }
@@ -98,6 +103,7 @@ export function FilePicker({
   required,
   disabled,
   id,
+  accept = 'image/*',
 }: {
   label: string
   onChange?: (f: File | null) => void
@@ -106,6 +112,7 @@ export function FilePicker({
   required?: boolean
   disabled?: boolean
   id?: string
+  accept?: string
 }) {
   return (
     <label className="flex items-center gap-2.5 border-[1.5px] border-dashed border-slate-300 rounded-lg px-3.5 py-2.5 text-[13px] text-slate-500 cursor-pointer hover:border-brand-600 hover:bg-brand-50/60 focus-within:border-brand-600 focus-within:ring-[3px] focus-within:ring-brand-600/30">
@@ -119,7 +126,7 @@ export function FilePicker({
         id={id}
         type="file"
         disabled={disabled}
-        accept="image/*"
+        accept={accept}
         multiple={multiple}
         required={required}
         className="sr-only"

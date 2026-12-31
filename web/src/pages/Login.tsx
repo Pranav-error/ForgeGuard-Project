@@ -39,7 +39,7 @@ export function Login() {
   return (
     <div className="max-w-md mx-auto px-5 py-20">
       <Link to="/" className="flex justify-center mb-8 no-underline">
-        <Logo />
+        <Logo size={40} />
       </Link>
 
       <Card>
