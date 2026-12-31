@@ -43,7 +43,7 @@ def build_report_pdf(document: dict, verification: dict, heatmap_path: str | Non
 
     flow = []
     if LOGO_PATH.is_file():
-        logo_img = Image(str(LOGO_PATH), width=1.8 * inch, height=0.37 * inch, kind="proportional")
+        logo_img = Image(str(LOGO_PATH), width=1.64 * inch, height=0.40 * inch, kind="proportional")
         logo_img.hAlign = "LEFT"
         flow += [logo_img, Spacer(1, 10)]
 

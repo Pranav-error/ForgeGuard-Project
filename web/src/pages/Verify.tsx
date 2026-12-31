@@ -289,8 +289,8 @@ export function Verify() {
             </Card>
           ) : (
             <div className="border-2 border-dashed border-slate-200 rounded-xl p-7 text-center">
-              <div className="w-11 h-11 rounded-lg bg-brand-50 flex items-center justify-center mx-auto mb-4">
-                <Logo size={28} withWordmark={false} />
+              <div className="flex items-center justify-center mx-auto mb-4">
+                <Logo size={40} withWordmark={false} />
               </div>
               <h3 className="text-[13.5px] font-bold text-slate-700 mb-1.5">Your result will appear here</h3>
               <p className="text-[12.5px] text-slate-400 leading-relaxed">

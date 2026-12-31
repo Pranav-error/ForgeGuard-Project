@@ -1,11 +1,19 @@
 import { cloneElement, isValidElement, useId, type ReactNode } from 'react'
 
-export function Logo({ size = 34, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
+export function Logo({
+  size = 34,
+  withWordmark = true,
+  variant = 'light',
+}: {
+  size?: number
+  withWordmark?: boolean
+  variant?: 'light' | 'dark'
+}) {
   return (
     <span className="inline-flex items-center shrink-0">
       {withWordmark ? (
         <img
-          src="/logo.png"
+          src={variant === 'dark' ? '/logo-dark.png' : '/logo.png'}
           alt="ForgeGuard"
           style={{ height: size, width: 'auto' }}
           className="block select-none object-contain"
